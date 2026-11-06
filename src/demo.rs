@@ -10,8 +10,35 @@ pub fn fill(app: &mut App) {
         "torbox" => Tab::TorBox,
         "downloads" => Tab::Downloads,
         "settings" => Tab::Settings,
+        "youtube" => Tab::YouTube,
         _ => Tab::SoundCloud,
     };
+    app.cfg.theme = match std::env::var("DEMO_THEME").unwrap_or_default().as_str() {
+        "midnight" => crate::config::ThemeKind::Midnight,
+        "light" => crate::config::ThemeKind::Light,
+        _ => crate::config::ThemeKind::Debrid,
+    };
+    crate::ui::theme::apply(&app.ctx, app.cfg.theme);
+    app.ytdlp = Some(Some("yt-dlp".into()));
+    app.yt_gen = 1;
+    app.yt_query = "lofi hip hop".into();
+    app.yt_results = [
+        ("lofi hip hop radio – beats to relax/study to", "Lofi Girl", 10_800.0, 98_000_000),
+        ("Chill Synthwave Mix 2026", "Nightdrive", 3_720.0, 2_400_000),
+        ("Tiny Desk Concert", "NPR Music", 1_260.0, 5_100_000),
+        ("Piano for Rainy Days", "Lena Klavier", 2_940.0, 410_000),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, (t, c, d, v))| crate::youtube::YtEntry {
+        id: format!("demo{i}"),
+        title: t.to_string(),
+        channel: c.to_string(),
+        duration: Some(*d),
+        views: Some(*v),
+        url: String::new(),
+    })
+    .collect();
     let songs = [
         ("Midnight City (Extended Mix)", "Nightdrive", 412_000, 1_250_000, "Synthwave", true, "aac"),
         ("Ocean Eyes – Piano Cover", "Lena Klavier", 201_000, 84_000, "Piano", false, "mp3"),

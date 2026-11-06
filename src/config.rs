@@ -33,6 +33,33 @@ pub enum ConvertTarget {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeKind {
+    /// Tiefblau mit Cyan (Standard)
+    Debrid,
+    /// Komplett dunkel: reines Schwarz, neutrale Grautöne
+    Midnight,
+    Light,
+}
+
+impl ThemeKind {
+    pub const ALL: [ThemeKind; 3] = [ThemeKind::Debrid, ThemeKind::Midnight, ThemeKind::Light];
+    pub fn label(&self) -> &'static str {
+        match self {
+            ThemeKind::Debrid => "Debrid",
+            ThemeKind::Midnight => "Mitternacht",
+            ThemeKind::Light => "Hell",
+        }
+    }
+    pub fn description(&self) -> &'static str {
+        match self {
+            ThemeKind::Debrid => "Tiefblau mit Cyan",
+            ThemeKind::Midnight => "Komplett dunkel, ideal für OLED",
+            ThemeKind::Light => "Hell und klar",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum YtMode {
     Audio,
     Video,
@@ -41,8 +68,8 @@ pub enum YtMode {
 impl YtMode {
     pub fn label(&self) -> &'static str {
         match self {
-            YtMode::Audio => "🎵 Audio",
-            YtMode::Video => "🎬 Video",
+            YtMode::Audio => "\u{E8D6} Audio",
+            YtMode::Video => "\u{E714} Video",
         }
     }
 }
@@ -167,6 +194,9 @@ pub struct TorznabFeed {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    // Darstellung
+    pub theme: ThemeKind,
+
     // Allgemein
     pub download_dir: PathBuf,
     pub parallel_downloads: usize,
@@ -225,6 +255,7 @@ impl Default for Settings {
             .unwrap_or_else(|| PathBuf::from("."))
             .join("Debrid Downloader");
         Self {
+            theme: ThemeKind::Debrid,
             download_dir,
             parallel_downloads: 3,
             ffmpeg_path: "ffmpeg".into(),

@@ -2,7 +2,7 @@ use egui::RichText;
 
 use super::theme::*;
 use crate::app::{App, Msg, ToastKind};
-use crate::config::{yt_height_label, ConvertTarget, FormatPreference, SeedMode, TorznabFeed, YtMode, YT_HEIGHTS};
+use crate::config::{ThemeKind, yt_height_label, ConvertTarget, FormatPreference, SeedMode, TorznabFeed, YtMode, YT_HEIGHTS};
 
 fn row(ui: &mut egui::Ui, label: &str, hint: &str, add: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
     let mut changed = false;
@@ -14,7 +14,7 @@ fn row(ui: &mut egui::Ui, label: &str, hint: &str, add: impl FnOnce(&mut egui::U
         ui.vertical(|ui| {
             changed = add(ui);
             if !hint.is_empty() {
-                ui.label(RichText::new(hint).size(11.5).color(MUTED));
+                ui.label(RichText::new(hint).size(11.5).color(MUTED()));
             }
         });
     });
@@ -40,7 +40,7 @@ fn section(ui: &mut egui::Ui, title: &str, icon: &str, add: impl FnOnce(&mut egu
 pub fn ffmpeg_install_button(state: Option<(u64, u64)>, ui: &mut egui::Ui, actions: &mut Vec<&'static str>) {
     match state {
         Some((d, t)) => {
-            ui.add(egui::Spinner::new().color(ACCENT));
+            ui.add(egui::Spinner::new().color(ACCENT()));
             let txt = if t > 0 {
                 format!("ffmpeg wird geladen … {} / {}", crate::util::human_size(d), crate::util::human_size(t))
             } else {
@@ -56,6 +56,45 @@ pub fn ffmpeg_install_button(state: Option<(u64, u64)>, ui: &mut egui::Ui, actio
     }
 }
 
+/// Auswahlkarte mit Farbvorschau für ein Theme. Gibt true bei Klick zurück.
+fn theme_card(ui: &mut egui::Ui, kind: ThemeKind, selected: bool) -> bool {
+    let p = palette_for(kind);
+    let size = egui::vec2(210.0, 132.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let painter = ui.painter();
+    let outline = if selected { ACCENT() } else if resp.hovered() { BORDER().gamma_multiply(2.0) } else { BORDER() };
+    painter.rect(rect, egui::CornerRadius::same(12), CARD(), egui::Stroke::new(if selected { 2.0 } else { 1.0 }, outline), egui::StrokeKind::Inside);
+
+    // Mini-Vorschau des Fensters
+    let prev = egui::Rect::from_min_size(rect.min + egui::vec2(10.0, 10.0), egui::vec2(size.x - 20.0, 70.0));
+    painter.rect(prev, egui::CornerRadius::same(8), p.bg, egui::Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    let side = egui::Rect::from_min_size(prev.min, egui::vec2(48.0, prev.height()));
+    painter.rect_filled(side, egui::CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }, p.panel);
+    painter.rect_filled(egui::Rect::from_min_size(side.min + egui::vec2(8.0, 8.0), egui::vec2(12.0, 12.0)), egui::CornerRadius::same(3), p.accent);
+    for i in 0..3 {
+        let y = side.min.y + 28.0 + i as f32 * 12.0;
+        let c = if i == 0 { p.accent.gamma_multiply(0.35) } else { p.muted.gamma_multiply(0.5) };
+        painter.rect_filled(egui::Rect::from_min_size(egui::pos2(side.min.x + 8.0, y), egui::vec2(32.0, 6.0)), egui::CornerRadius::same(3), c);
+    }
+    for i in 0..2 {
+        let r = egui::Rect::from_min_size(egui::pos2(side.max.x + 8.0, prev.min.y + 10.0 + i as f32 * 28.0), egui::vec2(prev.max.x - side.max.x - 16.0, 22.0));
+        painter.rect(r, egui::CornerRadius::same(5), p.card, egui::Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+        painter.rect_filled(egui::Rect::from_min_size(r.min + egui::vec2(6.0, 6.0), egui::vec2(50.0, 4.0)), egui::CornerRadius::same(2), p.text.gamma_multiply(0.8));
+        painter.rect_filled(egui::Rect::from_min_size(r.min + egui::vec2(6.0, 13.0), egui::vec2(34.0, 3.0)), egui::CornerRadius::same(2), p.muted);
+        painter.rect_filled(egui::Rect::from_min_size(egui::pos2(r.max.x - 30.0, r.min.y + 6.0), egui::vec2(24.0, 10.0)), egui::CornerRadius::same(4), p.accent);
+    }
+
+    let y = prev.max.y + 12.0;
+    let check = if selected { format!("{}  ", icon::CHECK) } else { String::new() };
+    painter.text(egui::pos2(rect.min.x + 12.0, y), egui::Align2::LEFT_TOP, format!("{check}{}", kind.label()), strong_font(14.5), if selected { ACCENT() } else { STRONG() });
+    painter.text(egui::pos2(rect.min.x + 12.0, y + 20.0), egui::Align2::LEFT_TOP, kind.description(), egui::FontId::proportional(12.0), MUTED());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    ui.add_space(4.0);
+    resp.clicked()
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     heading(ui, "Einstellungen", "Änderungen werden automatisch gespeichert.");
     let mut changed = false;
@@ -65,7 +104,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let app_ffmpeg_install = app.ffmpeg_install;
         let c = &mut app.cfg;
 
-        section(ui, "Allgemein", "⚙", |ui| {
+        section(ui, "Darstellung", icon::PALETTE, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for kind in ThemeKind::ALL {
+                    if theme_card(ui, kind, c.theme == kind) && c.theme != kind {
+                        c.theme = kind;
+                        changed = true;
+                        actions.push("theme");
+                    }
+                }
+            });
+        });
+
+        section(ui, "Allgemein", "\u{E713}", |ui| {
             changed |= row(ui, "Download-Ordner", "", |ui| {
                 let mut ch = false;
                 ui.horizontal(|ui| {
@@ -99,11 +150,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
             match &app.ffmpeg {
                 Some(Some(p)) => {
-                    ui.label(RichText::new(format!("✔ ffmpeg gefunden: {}", p.display())).color(GREEN));
+                    ui.label(RichText::new(format!("\u{E73E} ffmpeg gefunden: {}", p.display())).color(GREEN()));
                 }
                 Some(None) => {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("⚠ ffmpeg nicht gefunden – nötig für YouTube-Videos und MP3-Umwandlung").color(YELLOW));
+                        ui.label(RichText::new("\u{E7BA} ffmpeg nicht gefunden – nötig für YouTube-Videos und MP3-Umwandlung").color(YELLOW()));
                         ffmpeg_install_button(app_ffmpeg_install, ui, &mut actions);
                     });
                 }
@@ -111,7 +162,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
         });
 
-        section(ui, "SoundCloud", "☁", |ui| {
+        section(ui, "SoundCloud", "\u{E753}", |ui| {
             changed |= row(ui, "Qualität", "„Beste“ = Original-Datei (falls freigegeben) › AAC 256 (Go+) › AAC 160 › Opus › MP3 128", |ui| {
                 let mut ch = false;
                 egui::ComboBox::from_id_salt("fmt").selected_text(c.sc_format.label()).width(260.0).show_ui(ui, |ui| {
@@ -145,10 +196,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
             match &app.sc_client_id_status {
                 Some(Ok(id)) => {
-                    ui.label(RichText::new(format!("✔ Verbunden (client_id {}…)", &id[..8.min(id.len())])).color(GREEN));
+                    ui.label(RichText::new(format!("\u{E73E} Verbunden (client_id {}…)", &id[..8.min(id.len())])).color(GREEN()));
                 }
                 Some(Err(e)) => {
-                    ui.label(RichText::new(format!("⚠ {e}")).color(RED));
+                    ui.label(RichText::new(format!("\u{E7BA} {e}")).color(RED()));
                 }
                 None => {}
             }
@@ -157,7 +208,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
         });
 
-        section(ui, "YouTube", "▶", |ui| {
+        section(ui, "YouTube", "\u{E768}", |ui| {
             changed |= row(ui, "yt-dlp", "Lädt die Videos. Leer lassen = automatisch suchen (neben der .exe, im Programmordner oder im PATH).", |ui| {
                 let mut ch = false;
                 ui.horizontal(|ui| {
@@ -172,15 +223,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.add_space(218.0);
                 match &app.ytdlp {
                     Some(Some(p)) => {
-                        ui.label(RichText::new(format!("✔ yt-dlp gefunden: {}", p.display())).color(GREEN));
+                        ui.label(RichText::new(format!("\u{E73E} yt-dlp gefunden: {}", p.display())).color(GREEN()));
                         if ui.button("Aktualisieren").on_hover_text("YouTube ändert öfter etwas – bei Fehlern zuerst aktualisieren").clicked() {
                             actions.push("ytdlp_update");
                         }
                     }
                     Some(None) => {
-                        ui.label(RichText::new("⚠ yt-dlp nicht gefunden").color(YELLOW));
+                        ui.label(RichText::new("\u{E7BA} yt-dlp nicht gefunden").color(YELLOW()));
                         if app.ytdlp_busy {
-                            ui.add(egui::Spinner::new().color(ACCENT));
+                            ui.add(egui::Spinner::new().color(ACCENT()));
                         } else if accent_button(ui, "yt-dlp installieren").on_hover_text("Lädt die offizielle yt-dlp.exe von GitHub (ca. 18 MB)").clicked() {
                             actions.push("ytdlp_install");
                         }
@@ -229,16 +280,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             changed |= row(ui, "Unterordner", "Ordner im Download-Ordner für YouTube; leer = direkt hinein", |ui| text(ui, &mut c.yt_subfolder, "YouTube", false));
         });
 
-        section(ui, "Google Drive", "⬆", |ui| {
+        section(ui, "Google Drive", "\u{E898}", |ui| {
             let ready = !c.gdrive_refresh_token.is_empty();
             if ready {
                 ui.horizontal(|ui| {
                     match &app.gd_user {
                         Some(Ok(email)) => {
-                            ui.label(RichText::new(format!("✔ Verbunden als {email}")).color(GREEN));
+                            ui.label(RichText::new(format!("\u{E73E} Verbunden als {email}")).color(GREEN()));
                         }
                         Some(Err(e)) => {
-                            ui.label(RichText::new(format!("⚠ {e}")).color(RED));
+                            ui.label(RichText::new(format!("\u{E7BA} {e}")).color(RED()));
                         }
                         None => {
                             ui.label(muted(format!("Verbunden als {} – wird geprüft …", c.gdrive_email)));
@@ -259,7 +310,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.horizontal(|ui| {
                     ui.add_space(218.0);
-                    ui.label(RichText::new("Manuell hochladen: im Tab „Downloads“ über ⬆ bei einem fertigen Download oder „Dateien zu Drive …“.").size(12.0).color(MUTED));
+                    ui.label(RichText::new("Manuell hochladen: im Tab „Downloads“ über \u{E898} bei einem fertigen Download oder „Dateien zu Drive …“.").size(12.0).color(MUTED()));
                 });
             } else {
                 ui.label(muted("Einmal anmelden, danach lädt das Programm Dateien direkt in dein Google Drive. Es sieht nur die Dateien, die es selbst hochlädt."));
@@ -291,10 +342,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.horizontal(|ui| {
                     ui.add_space(218.0);
                     if app.gd_login_pending {
-                        ui.add(egui::Spinner::new().color(GDRIVE));
+                        ui.add(egui::Spinner::new().color(GDRIVE()));
                         ui.label(muted("Warte auf die Anmeldung im Fenster …"));
                     } else {
-                        if ui.add_enabled(can, egui::Button::new(RichText::new("🔑 Mit Google anmelden").color(egui::Color32::WHITE).strong()).fill(GDRIVE)).clicked() {
+                        if ui.add_enabled(can, egui::Button::new(RichText::new("\u{E8D7} Mit Google anmelden").color(egui::Color32::WHITE).strong()).fill(GDRIVE())).clicked() {
                             actions.push("gd_login");
                         }
                         if ui.add_enabled(can, egui::Button::new("Im Standard-Browser anmelden")).on_hover_text("Falls Google das eingebaute Fenster ablehnt („Browser nicht sicher“)").clicked() {
@@ -305,7 +356,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
         });
 
-        section(ui, "TorBox", "📦", |ui| {
+        section(ui, "TorBox", "\u{E7B8}", |ui| {
             changed |= row(ui, "API-Key", "torbox.app → Settings → API Key", |ui| {
                 let mut ch = false;
                 ui.horizontal(|ui| {
@@ -318,10 +369,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
             match &app.tb_user {
                 Some(Ok(u)) => {
-                    ui.label(RichText::new(format!("✔ Verbunden als {} ({})", u.email, u.plan_name())).color(GREEN));
+                    ui.label(RichText::new(format!("\u{E73E} Verbunden als {} ({})", u.email, u.plan_name())).color(GREEN()));
                 }
                 Some(Err(e)) => {
-                    ui.label(RichText::new(format!("⚠ {e}")).color(RED));
+                    ui.label(RichText::new(format!("\u{E7BA} {e}")).color(RED()));
                 }
                 None => {}
             }
@@ -337,14 +388,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             changed |= row(ui, "ZIP", "", |ui| ui.checkbox(&mut c.torbox_allow_zip, "TorBox darf große Torrents als ZIP bereitstellen").changed());
         });
 
-        section(ui, "Tracker", "🔍", |ui| {
+        section(ui, "Tracker", "\u{E721}", |ui| {
             ui.label(RichText::new("RuTracker").size(15.0).strong());
             changed |= row(ui, "Aktiv", "", |ui| ui.checkbox(&mut c.rutracker.enabled, "RuTracker durchsuchen (kostenloser Account nötig)").changed());
             if c.rutracker.enabled {
                 changed |= row(ui, "Adresse", "Bei Sperren Mirror nutzen: https://rutracker.net oder https://rutracker.nl", |ui| text(ui, &mut c.rutracker.base_url, "https://rutracker.org", false));
                 ui.horizontal(|ui| {
                     ui.add_space(218.0);
-                    if accent_button(ui, "🌐 RuTracker-Fenster öffnen").clicked() {
+                    if accent_button(ui, "\u{E774} RuTracker-Fenster öffnen").clicked() {
                         actions.push("rutracker_window");
                     }
                     if ui.button("Login testen").clicked() {
@@ -353,10 +404,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.horizontal(|ui| {
                     ui.add_space(218.0);
-                    ui.label(RichText::new("Im Fenster einmal die Sicherheitsprüfung bestehen und einloggen – die Anmeldung bleibt gespeichert. Danach suchst du ganz normal im Tab „Torrent-Suche“. Das Fenster kannst du einfach schließen.").size(12.0).color(MUTED));
+                    ui.label(RichText::new("Im Fenster einmal die Sicherheitsprüfung bestehen und einloggen – die Anmeldung bleibt gespeichert. Danach suchst du ganz normal im Tab „Torrent-Suche“. Das Fenster kannst du einfach schließen.").size(12.0).color(MUTED()));
                 });
                 ui.add_space(4.0);
-                egui::CollapsingHeader::new(RichText::new("Erweitert: Cookies manuell eintragen (statt Fenster)").color(MUTED)).show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new("Erweitert: Cookies manuell eintragen (statt Fenster)").color(MUTED())).show(ui, |ui| {
                     changed |= row(ui, "Browser-Cookies", "Komplette Cookie-Zeile aus dem Browser. Leer lassen = eingebautes Fenster nutzen.", |ui| {
                         text(ui, &mut c.rutracker.session_cookie, "bb_session=…; cf_clearance=…", true)
                     });
@@ -399,7 +450,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         changed |= ui.add(egui::TextEdit::singleline(&mut f.name).hint_text("Name").desired_width(120.0)).changed();
                         changed |= ui.add(egui::TextEdit::singleline(&mut f.url).hint_text("http://…/api").desired_width(300.0)).changed();
                         changed |= ui.add(egui::TextEdit::singleline(&mut f.api_key).hint_text("API-Key").password(true).desired_width(140.0)).changed();
-                        if ui.button("🗑").clicked() {
+                        if ui.button("\u{E74D}").clicked() {
                             remove = Some(i);
                         }
                     });
@@ -409,7 +460,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 c.torznab.remove(i);
                 changed = true;
             }
-            if ui.button("＋ Torznab-Feed hinzufügen").clicked() {
+            if ui.button("\u{E710} Torznab-Feed hinzufügen").clicked() {
                 c.torznab.push(TorznabFeed { enabled: true, ..Default::default() });
                 changed = true;
             }
@@ -438,6 +489,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.check_ytdlp();
             }
             "ytdlp_install" => app.install_ytdlp(),
+            "theme" => crate::ui::theme::apply(ui.ctx(), app.cfg.theme),
             "ffmpeg_install" => app.install_ffmpeg(),
             "ytdlp_update" => app.update_ytdlp(),
             "gd_login" => app.gdrive_login(true),
@@ -453,7 +505,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 let cfg = app.cfg.rutracker.clone();
                 app.spawn(async move {
                     match tr.rutracker.test(&cfg).await {
-                        Ok(_) => Msg::Toast("RuTracker: eingeloggt ✔".into(), ToastKind::Success),
+                        Ok(_) => Msg::Toast("RuTracker: eingeloggt \u{E73E}".into(), ToastKind::Success),
                         Err(e) => Msg::Toast(format!("{e:#}"), ToastKind::Error),
                     }
                 });

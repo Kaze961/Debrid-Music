@@ -154,12 +154,12 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        crate::ui::theme::apply(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
 
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(4).build().expect("Tokio-Runtime");
         let (tx, rx) = std::sync::mpsc::channel();
         let cfg = Settings::load();
+        crate::ui::theme::apply(&cc.egui_ctx, cfg.theme);
         let shared_cfg = Arc::new(RwLock::new(cfg.clone()));
         let http = crate::util::http_client();
         let sc = SoundCloud::new(http.clone());
@@ -448,7 +448,7 @@ impl App {
                 self.ffmpeg_install = None;
                 match r {
                     Ok(p) => {
-                        self.toast("ffmpeg installiert ✔", ToastKind::Success);
+                        self.toast("ffmpeg installiert \u{E73E}", ToastKind::Success);
                         self.ffmpeg = Some(Some(p));
                     }
                     Err(e) => self.toast(format!("{e:#}"), ToastKind::Error),
@@ -458,7 +458,7 @@ impl App {
                 self.ytdlp_busy = false;
                 match r {
                     Ok(p) => {
-                        self.toast("yt-dlp installiert ✔", ToastKind::Success);
+                        self.toast("yt-dlp installiert \u{E73E}", ToastKind::Success);
                         self.ytdlp = Some(Some(p));
                     }
                     Err(e) => self.toast(format!("{e:#}"), ToastKind::Error),

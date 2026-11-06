@@ -21,11 +21,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
     // Hinweis, wenn yt-dlp fehlt
     if let Some(None) = &app.ytdlp {
-        egui::Frame::new().fill(YELLOW.gamma_multiply(0.12)).corner_radius(CornerRadius::same(8)).inner_margin(12).show(ui, |ui| {
+        egui::Frame::new().fill(YELLOW().gamma_multiply(0.12)).corner_radius(CornerRadius::same(8)).inner_margin(12).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("⚠ yt-dlp ist nicht installiert – das braucht der YouTube-Download.").color(YELLOW));
+                ui.label(RichText::new("\u{E7BA} yt-dlp ist nicht installiert – das braucht der YouTube-Download.").color(YELLOW()));
                 if app.ytdlp_busy {
-                    ui.add(egui::Spinner::new().color(ACCENT));
+                    ui.add(egui::Spinner::new().color(ACCENT()));
                     ui.label(muted("wird geladen …"));
                 } else if accent_button(ui, "Jetzt installieren").clicked() {
                     app.install_ytdlp();
@@ -37,9 +37,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
     // Video braucht ffmpeg
     if app.cfg.yt_mode == YtMode::Video && matches!(app.ffmpeg, Some(None)) {
-        egui::Frame::new().fill(YELLOW.gamma_multiply(0.12)).corner_radius(CornerRadius::same(8)).inner_margin(12).show(ui, |ui| {
+        egui::Frame::new().fill(YELLOW().gamma_multiply(0.12)).corner_radius(CornerRadius::same(8)).inner_margin(12).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("⚠ Für Videos wird ffmpeg gebraucht (YouTube liefert Bild und Ton getrennt).").color(YELLOW));
+                ui.label(RichText::new("\u{E7BA} Für Videos wird ffmpeg gebraucht (YouTube liefert Bild und Ton getrennt).").color(YELLOW()));
                 let mut actions = Vec::new();
                 super::settings::ffmpeg_install_button(app.ffmpeg_install, ui, &mut actions);
                 if !actions.is_empty() {
@@ -77,7 +77,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 if app.cfg.yt_video_compat { " · MP4 (H.264)" } else { " · beste Codecs (MKV)" }
             ),
         };
-        ui.label(RichText::new(format!("Lädt: {what}")).size(12.0).color(MUTED));
+        ui.label(RichText::new(format!("Lädt: {what}")).size(12.0).color(MUTED()));
         if ui.small_button("ändern").clicked() {
             app.tab = Tab::Settings;
         }
@@ -88,8 +88,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(6.0);
 
     if let Some(e) = &app.yt_error {
-        egui::Frame::new().fill(RED.gamma_multiply(0.12)).corner_radius(CornerRadius::same(8)).inner_margin(10).show(ui, |ui| {
-            ui.colored_label(RED, format!("⚠ {e}"));
+        egui::Frame::new().fill(RED().gamma_multiply(0.12)).corner_radius(CornerRadius::same(8)).inner_margin(10).show(ui, |ui| {
+            ui.colored_label(RED(), format!("\u{E7BA} {e}"));
         });
     }
 
@@ -99,7 +99,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             match &app.yt_playlist {
                 Some(t) => {
-                    badge(ui, "Playlist", YOUTUBE);
+                    badge(ui, "Playlist", YOUTUBE());
                     ui.label(RichText::new(t).strong());
                     ui.label(muted(format!("· {} Videos", app.yt_results.len())));
                 }
@@ -108,11 +108,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if app.yt_playlist.is_some() && colored_button(ui, "⬇ Ganze Playlist laden", YOUTUBE).clicked() {
+                if app.yt_playlist.is_some() && colored_button(ui, "\u{E896} Ganze Playlist laden", YOUTUBE()).clicked() {
                     actions.push(Action::DownloadMany(app.yt_results.clone()));
                 }
                 let n = app.yt_selected.len();
-                if ui.add_enabled(n > 0, egui::Button::new(format!("⬇ Ausgewählte laden ({n})"))).clicked() {
+                if ui.add_enabled(n > 0, egui::Button::new(format!("\u{E896} Ausgewählte laden ({n})"))).clicked() {
                     let sel: Vec<YtEntry> = app.yt_results.iter().filter(|e| app.yt_selected.contains(&e.id)).cloned().collect();
                     actions.push(Action::DownloadMany(sel));
                     app.yt_selected.clear();
@@ -131,9 +131,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if app.yt_results.is_empty() && !app.yt_loading && app.yt_error.is_none() {
             if app.yt_gen == 0 {
-                empty_state(ui, "▶", "Bereit", "Suche nach einem Song oder Video – oder füge einen Link ein.");
+                empty_state(ui, "\u{E768}", "Bereit", "Suche nach einem Song oder Video – oder füge einen Link ein.");
             } else {
-                empty_state(ui, "🔍", "Keine Treffer", "Versuch es mit einem anderen Suchbegriff.");
+                empty_state(ui, "\u{E721}", "Keine Treffer", "Versuch es mit einem anderen Suchbegriff.");
             }
         }
         for e in &app.yt_results {
@@ -160,10 +160,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ui.label(muted(meta.join("  ·  ")));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if colored_button(ui, "⬇ Laden", YOUTUBE).clicked() {
+                        if colored_button(ui, "\u{E896} Laden", YOUTUBE()).clicked() {
                             actions.push(Action::Download(e.clone()));
                         }
-                        if ui.button("🔗").on_hover_text("Im Browser öffnen").clicked() {
+                        if ui.button("\u{E71B}").on_hover_text("Im Browser öffnen").clicked() {
                             actions.push(Action::Open(e.url.clone()));
                         }
                     });
@@ -179,7 +179,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         if app.yt_loading {
             ui.vertical_centered(|ui| {
                 ui.add_space(20.0);
-                ui.add(egui::Spinner::new().size(28.0).color(YOUTUBE));
+                ui.add(egui::Spinner::new().size(28.0).color(YOUTUBE()));
             });
         }
         ui.add_space(20.0);

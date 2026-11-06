@@ -32,6 +32,10 @@ SoundCloud- und YouTube-Downloader + Torrent-Suche mit 1-Klick-Upload zu TorBox 
 - Ein Klick auf „📦 TorBox“ schickt Magnet bzw. .torrent an TorBox
 - TorBox-Tab: Fortschritt, Geschwindigkeit, ETA, fertige Dateien/Ordner direkt auf den PC laden, Links kopieren, löschen
 
+**Darstellung**
+- Drei Themes, umschaltbar unter Einstellungen → Darstellung: **Debrid** (Tiefblau/Cyan), **Mitternacht** (komplett dunkel, reines Schwarz – ideal für OLED) und **Hell**
+- Einheitliche Icons aus Segoe Fluent Icons (Windows 11) bzw. Segoe MDL2 Assets (Windows 10)
+
 ## Einrichtung
 
 1. `debrid-downloader.exe` starten
@@ -51,7 +55,7 @@ cargo build --release
 ```
 
 Cross-Compile von Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 nötig).
-Tests: `cargo test`. Netzwerktest für YouTube (lädt yt-dlp/ffmpeg bei Bedarf): `cargo test -- --ignored youtube_end_to_end`. Screenshots mit Beispieldaten: `cargo run --features demo`.
+Tests: `cargo test`. Netzwerktest für YouTube (lädt yt-dlp/ffmpeg bei Bedarf): `cargo test -- --ignored youtube_end_to_end`. Screenshots mit Beispieldaten: `cargo run --features demo` (Umgebungsvariablen `DEMO_TAB` = soundcloud/youtube/torrents/torbox/downloads/settings und `DEMO_THEME` = debrid/midnight/light).
 
 ## Hinweise
 

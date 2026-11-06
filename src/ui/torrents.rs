@@ -31,7 +31,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.label(muted("Tracker:"));
         if sources.is_empty() {
-            ui.label(RichText::new("keine aktiv").color(YELLOW));
+            ui.label(RichText::new("keine aktiv").color(YELLOW()));
             if ui.link("→ Einstellungen").clicked() {
                 app.tab = Tab::Settings;
             }
@@ -54,11 +54,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
 
     for e in &app.t_errors {
-        ui.colored_label(RED, format!("⚠ {e}"));
+        ui.colored_label(RED(), format!("\u{E7BA} {e}"));
     }
     if app.t_pending > 0 {
         ui.horizontal(|ui| {
-            ui.add(egui::Spinner::new().color(ACCENT));
+            ui.add(egui::Spinner::new().color(ACCENT()));
             ui.label(muted(format!("Suche läuft … ({} Tracker ausstehend)", app.t_pending)));
         });
     }
@@ -78,9 +78,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if rows.is_empty() {
         if app.t_pending == 0 {
             if app.t_searched {
-                empty_state(ui, "🔍", "Keine Treffer", "Anderen Suchbegriff oder Kategorie „Alle“ probieren.");
+                empty_state(ui, "\u{E721}", "Keine Treffer", "Anderen Suchbegriff oder Kategorie „Alle“ probieren.");
             } else {
-                empty_state(ui, "🧲", "Torrent-Suche", "Ergebnisse von RuTracker, The Pirate Bay, Jackett, Prowlarr & Torznab erscheinen hier.");
+                empty_state(ui, "\u{E71B}", "Torrent-Suche", "Ergebnisse von RuTracker, The Pirate Bay, Jackett, Prowlarr & Torznab erscheinen hier.");
             }
         }
         magnet_box(app, ui);
@@ -96,7 +96,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
     section_frame().inner_margin(6).show(ui, |ui| {
         let header = |ui: &mut egui::Ui, label: &str, col: SortCol, cur: SortCol, desc: bool, out: &mut Option<SortCol>| {
-            let arrow = if col == cur { if desc { " ⏷" } else { " ⏶" } } else { "" };
+            let arrow = if col == cur { if desc { " \u{E96E}" } else { " \u{E96D}" } } else { "" };
             if ui.add(egui::Button::new(RichText::new(format!("{label}{arrow}")).strong()).frame(false)).clicked() {
                 *out = Some(col);
             }
@@ -145,23 +145,23 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             l.on_hover_text(format!("{}\n\nKlicken öffnet die Detailseite", r.title));
                             ui.horizontal(|ui| {
                                 if cached {
-                                    badge(ui, "⚡ Sofort verfügbar", GREEN);
+                                    badge(ui, "\u{E945} Sofort verfügbar", GREEN());
                                 }
                                 if !r.category.is_empty() {
-                                    ui.add(egui::Label::new(RichText::new(&r.category).size(11.5).color(MUTED)).truncate());
+                                    ui.add(egui::Label::new(RichText::new(&r.category).size(11.5).color(MUTED())).truncate());
                                 }
                             });
                         });
                     });
                     row.col(|ui| {
-                        ui.add(egui::Label::new(RichText::new(&r.tracker).size(13.0).color(MUTED)).truncate());
+                        ui.add(egui::Label::new(RichText::new(&r.tracker).size(13.0).color(MUTED())).truncate());
                     });
                     row.col(|ui| {
                         ui.label(human_size(r.size));
                     });
                     row.col(|ui| {
                         let s = r.seeders.unwrap_or(0);
-                        let c = if s >= 10 { GREEN } else if s > 0 { YELLOW } else { RED };
+                        let c = if s >= 10 { GREEN() } else if s > 0 { YELLOW() } else { RED() };
                         ui.label(RichText::new(r.seeders.map(|s| s.to_string()).unwrap_or("–".into())).color(c).strong());
                     });
                     row.col(|ui| {
@@ -172,11 +172,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     });
                     row.col(|ui| {
                         if app.t_adding.contains(&key) {
-                            ui.add(egui::Spinner::new().color(TORBOX));
+                            ui.add(egui::Spinner::new().color(TORBOX()));
                             ui.label(muted("Sende …"));
                         } else if app.t_added.contains(&key) {
-                            ui.label(RichText::new("✔ In TorBox").color(GREEN));
-                        } else if colored_button(ui, "📦 TorBox", TORBOX).on_hover_text("Mit einem Klick an TorBox senden").clicked() {
+                            ui.label(RichText::new("\u{E73E} In TorBox").color(GREEN()));
+                        } else if colored_button(ui, "\u{E7B8} TorBox", TORBOX()).on_hover_text("Mit einem Klick an TorBox senden").clicked() {
                             send = Some(r.clone());
                         }
                         if let TorrentLink::Magnet(m) = &r.link {
@@ -214,7 +214,7 @@ fn magnet_box(app: &mut App, ui: &mut egui::Ui) {
         ui.label(muted("Magnet-Link direkt:"));
         ui.add(egui::TextEdit::singleline(&mut text).hint_text("magnet:?xt=urn:btih:…").desired_width((ui.available_width() - 150.0).max(150.0)));
         let ok = text.trim().starts_with("magnet:?");
-        if ui.add_enabled(ok, egui::Button::new("📦 An TorBox").min_size(Vec2::new(120.0, 0.0))).clicked() {
+        if ui.add_enabled(ok, egui::Button::new("\u{E7B8} An TorBox").min_size(Vec2::new(120.0, 0.0))).clicked() {
             if app.cfg.torbox_api_key.trim().is_empty() {
                 app.toast("Bitte zuerst den TorBox-API-Key eintragen", crate::app::ToastKind::Error);
             } else {

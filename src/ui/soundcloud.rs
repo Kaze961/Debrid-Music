@@ -36,8 +36,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(6.0);
 
     if let Some(e) = &app.sc_error {
-        egui::Frame::new().fill(RED.gamma_multiply(0.12)).corner_radius(CornerRadius::same(8)).inner_margin(10).show(ui, |ui| {
-            ui.colored_label(RED, format!("⚠ {e}"));
+        egui::Frame::new().fill(RED().gamma_multiply(0.12)).corner_radius(CornerRadius::same(8)).inner_margin(10).show(ui, |ui| {
+            ui.colored_label(RED(), format!("\u{E7BA} {e}"));
         });
     }
 
@@ -51,7 +51,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(muted(format!("{} Ergebnisse", tracks.len())));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let n = app.sc_selected.len();
-                    if ui.add_enabled(n > 0, egui::Button::new(format!("⬇ Ausgewählte laden ({n})"))).clicked() {
+                    if ui.add_enabled(n > 0, egui::Button::new(format!("\u{E896} Ausgewählte laden ({n})"))).clicked() {
                         for t in tracks.iter().filter(|t| app.sc_selected.contains(&t.id)) {
                             actions.push(Action::Download(t.clone()));
                         }
@@ -72,11 +72,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         match &app.sc_results {
             ScResults::None if !app.sc_loading => {
-                empty_state(ui, "☁", "Bereit", "Suche nach einem Song oder füge einen Link zu einem Track, Set oder Profil ein.");
+                empty_state(ui, "\u{E753}", "Bereit", "Suche nach einem Song oder füge einen Link zu einem Track, Set oder Profil ein.");
             }
             ScResults::Tracks(tracks) => {
                 if tracks.is_empty() && !app.sc_loading {
-                    empty_state(ui, "🔍", "Keine Treffer", "Versuch es mit einem anderen Suchbegriff.");
+                    empty_state(ui, "\u{E721}", "Keine Treffer", "Versuch es mit einem anderen Suchbegriff.");
                 }
                 for t in tracks {
                     let mut sel = app.sc_selected.contains(&t.id);
@@ -90,7 +90,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             ScResults::Playlists(pls) => {
                 if pls.is_empty() && !app.sc_loading {
-                    empty_state(ui, "🔍", "Keine Treffer", "Versuch es mit einem anderen Suchbegriff.");
+                    empty_state(ui, "\u{E721}", "Keine Treffer", "Versuch es mit einem anderen Suchbegriff.");
                 }
                 for p in pls {
                     let open = app.sc_open_playlist == Some(p.id);
@@ -113,7 +113,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 )));
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("🔗").on_hover_text("Im Browser öffnen").clicked() {
+                                if ui.button("\u{E71B}").on_hover_text("Im Browser öffnen").clicked() {
                                     actions.push(Action::Open(u.permalink_url.clone()));
                                 }
                                 if accent_button(ui, "Tracks anzeigen").clicked() {
@@ -131,7 +131,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         if app.sc_loading {
             ui.vertical_centered(|ui| {
                 ui.add_space(20.0);
-                ui.add(egui::Spinner::new().size(28.0).color(ACCENT));
+                ui.add(egui::Spinner::new().size(28.0).color(ACCENT()));
             });
         } else if app.sc_next.is_some() {
             ui.vertical_centered(|ui| {
@@ -171,20 +171,20 @@ fn cover(ui: &mut egui::Ui, url: Option<String>, size: f32) {
         }
         None => {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-            ui.painter().rect_filled(rect, CornerRadius::same(6), ACCENT_DIM);
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "♪", egui::FontId::proportional(size * 0.45), ACCENT);
+            ui.painter().rect_filled(rect, CornerRadius::same(6), ACCENT_DIM());
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "\u{E8D6}", egui::FontId::proportional(size * 0.45), ACCENT());
         }
     }
 }
 
 fn quality_color(b: &str) -> egui::Color32 {
     match b {
-        "Original" => GREEN,
-        "AAC 256" => TORBOX,
-        "AAC 160" => BLUE,
-        "Opus" => BLUE,
-        "Vorschau" => YELLOW,
-        _ => MUTED,
+        "Original" => GREEN(),
+        "AAC 256" => TORBOX(),
+        "AAC 160" => BLUE(),
+        "Opus" => BLUE(),
+        "Vorschau" => YELLOW(),
+        _ => MUTED(),
     }
 }
 
@@ -202,10 +202,10 @@ fn track_row(ui: &mut egui::Ui, t: &Track, selected: Option<&mut bool>, has_oaut
                 ui.label(muted(t.artist()));
                 let mut meta = vec![human_duration_ms(if t.full_duration > 0 { t.full_duration } else { t.duration })];
                 if let Some(p) = t.playback_count {
-                    meta.push(format!("▶ {}", human_count(p)));
+                    meta.push(format!("\u{E768} {}", human_count(p)));
                 }
                 if let Some(l) = t.likes_count {
-                    meta.push(format!("♥ {}", human_count(l)));
+                    meta.push(format!("\u{EB51} {}", human_count(l)));
                 }
                 if let Some(g) = t.genre.as_ref().filter(|g| !g.is_empty()) {
                     meta.push(g.clone());
@@ -213,13 +213,13 @@ fn track_row(ui: &mut egui::Ui, t: &Track, selected: Option<&mut bool>, has_oaut
                 if let Some(y) = t.year() {
                     meta.push(y.to_string());
                 }
-                ui.label(RichText::new(meta.join("  ·  ")).size(12.0).color(MUTED));
+                ui.label(RichText::new(meta.join("  ·  ")).size(12.0).color(MUTED()));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("🔗").on_hover_text("Auf SoundCloud öffnen").clicked() {
+                if ui.button("\u{E71B}").on_hover_text("Auf SoundCloud öffnen").clicked() {
                     actions.push(Action::Open(t.permalink_url.clone()));
                 }
-                if accent_button(ui, "⬇ Download").clicked() {
+                if accent_button(ui, "\u{E896} Download").clicked() {
                     actions.push(Action::Download(t.clone()));
                 }
                 let b = t.quality_badge(has_oauth);
@@ -238,24 +238,24 @@ fn playlist_row(ui: &mut egui::Ui, p: &Playlist, open: bool, loading: bool, has_
             cover(ui, p.artwork("t300x300"), 72.0);
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
-                    badge(ui, p.kind_label(), TORBOX);
+                    badge(ui, p.kind_label(), TORBOX());
                     ui.add(egui::Label::new(RichText::new(&p.title).strong().size(16.0)).truncate());
                 });
                 ui.label(muted(format!("von {}", p.user.username)));
-                ui.label(RichText::new(format!("{} Tracks · {}", p.track_count, human_duration_ms(p.duration))).size(12.0).color(MUTED));
+                ui.label(RichText::new(format!("{} Tracks · {}", p.track_count, human_duration_ms(p.duration))).size(12.0).color(MUTED()));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("🔗").clicked() {
+                if ui.button("\u{E71B}").clicked() {
                     actions.push(Action::Open(p.permalink_url.clone()));
                 }
-                if accent_button(ui, format!("⬇ Alle laden ({})", p.track_count)).clicked() {
+                if accent_button(ui, format!("\u{E896} Alle laden ({})", p.track_count)).clicked() {
                     actions.push(Action::DownloadPlaylist(p.clone()));
                 }
-                if ui.button(if open { "▲ Tracks" } else { "▼ Tracks" }).clicked() {
+                if ui.button(if open { "\u{E70E} Tracks" } else { "\u{E70D} Tracks" }).clicked() {
                     actions.push(Action::TogglePlaylist(p.clone()));
                 }
                 if loading {
-                    ui.add(egui::Spinner::new().color(ACCENT));
+                    ui.add(egui::Spinner::new().color(ACCENT()));
                 }
             });
         });
@@ -267,14 +267,14 @@ fn playlist_row(ui: &mut egui::Ui, p: &Playlist, open: bool, loading: bool, has_
                     continue;
                 }
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{:>2}", i + 1)).monospace().color(MUTED));
+                    ui.label(RichText::new(format!("{:>2}", i + 1)).monospace().color(MUTED()));
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.add(egui::Label::new(RichText::new(&t.title).strong()).truncate());
-                        ui.label(RichText::new(format!("{} · {}", t.artist(), human_duration_ms(t.duration))).size(12.0).color(MUTED));
+                        ui.label(RichText::new(format!("{} · {}", t.artist(), human_duration_ms(t.duration))).size(12.0).color(MUTED()));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("⬇").on_hover_text("Nur diesen Track laden").clicked() {
+                        if ui.small_button("\u{E896}").on_hover_text("Nur diesen Track laden").clicked() {
                             actions.push(Action::Download(t.clone()));
                         }
                         let b = t.quality_badge(has_oauth);
