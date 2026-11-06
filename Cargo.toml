@@ -2,7 +2,7 @@
 name = "debrid-music"
 version = "0.1.0"
 edition = "2021"
-description = "SoundCloud-Downloader + Torrent-Suche mit TorBox-Anbindung"
+description = "SoundCloud- und YouTube-Downloader + Torrent-Suche mit TorBox-Anbindung und Google-Drive-Upload"
 
 [dependencies]
 eframe = { version = "0.37", features = ["x11"] }
@@ -26,6 +26,9 @@ open = "5"
 futures-util = "0.3"
 percent-encoding = "2"
 base64 = "0.22"
+sha2 = "0.10"
+getrandom = "0.3"
+zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
 
 [profile.release]
 opt-level = 3

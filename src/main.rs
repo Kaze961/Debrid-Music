@@ -6,18 +6,27 @@ mod config;
 #[cfg(feature = "demo")]
 mod demo;
 mod downloader;
+mod gdrive;
 mod soundcloud;
 mod torbox;
 mod trackers;
 mod ui;
 mod util;
 mod webwin;
+mod youtube;
 
 fn main() -> eframe::Result<()> {
     // Unterprozess: eingebautes RuTracker-Fenster
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(|a| a.as_str()) == Some("--rutracker-window") {
         webwin::run(args.get(2).map(|s| s.as_str()).unwrap_or("https://rutracker.org"));
+        return Ok(());
+    }
+    // Unterprozess: Anmeldefenster (Google Drive)
+    if args.get(1).map(|a| a.as_str()) == Some("--web-window") {
+        if let Some(url) = args.get(2) {
+            webwin::run_plain(url, args.get(3).map(|s| s.as_str()).unwrap_or("Debrid Music"));
+        }
         return Ok(());
     }
 

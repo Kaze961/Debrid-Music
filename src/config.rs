@@ -33,6 +33,29 @@ pub enum ConvertTarget {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum YtMode {
+    Audio,
+    Video,
+}
+
+impl YtMode {
+    pub fn label(&self) -> &'static str {
+        match self {
+            YtMode::Audio => "🎵 Audio",
+            YtMode::Video => "🎬 Video",
+        }
+    }
+}
+
+/// Auswahl für die maximale Videoauflösung (0 = beste verfügbare)
+pub const YT_HEIGHTS: [(u32, &str); 7] =
+    [(0, "Beste verfügbare"), (2160, "4K (2160p)"), (1440, "1440p"), (1080, "1080p"), (720, "720p"), (480, "480p"), (360, "360p")];
+
+pub fn yt_height_label(h: u32) -> &'static str {
+    YT_HEIGHTS.iter().find(|(x, _)| *x == h).map(|(_, l)| *l).unwrap_or("Beste verfügbare")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SeedMode {
     Auto,
     Seed,
@@ -159,6 +182,29 @@ pub struct Settings {
     pub sc_convert: ConvertTarget,
     pub sc_playlist_subfolder: bool,
 
+    // YouTube (yt-dlp)
+    pub yt_dlp_path: String,
+    pub yt_mode: YtMode,
+    pub yt_audio_convert: ConvertTarget,
+    pub yt_video_height: u32,
+    /// H.264/AAC in MP4 bevorzugen (spielt überall), sonst VP9/AV1 in bester Qualität
+    pub yt_video_compat: bool,
+    pub yt_embed_meta: bool,
+    pub yt_playlist_subfolder: bool,
+    /// Unterordner im Download-Ordner, leer = direkt hinein
+    pub yt_subfolder: String,
+
+    // Google Drive
+    pub gdrive_client_id: String,
+    pub gdrive_client_secret: String,
+    pub gdrive_refresh_token: String,
+    pub gdrive_email: String,
+    /// Zielordner in „Meine Ablage“, leer = oberste Ebene
+    pub gdrive_folder: String,
+    pub gdrive_auto_upload: bool,
+    pub gdrive_keep_structure: bool,
+    pub gdrive_in_app_login: bool,
+
     // TorBox
     pub torbox_api_key: String,
     pub torbox_seed: SeedMode,
@@ -190,6 +236,22 @@ impl Default for Settings {
             sc_embed_cover: true,
             sc_convert: ConvertTarget::Keep,
             sc_playlist_subfolder: true,
+            yt_dlp_path: String::new(),
+            yt_mode: YtMode::Audio,
+            yt_audio_convert: ConvertTarget::Keep,
+            yt_video_height: 1080,
+            yt_video_compat: true,
+            yt_embed_meta: true,
+            yt_playlist_subfolder: true,
+            yt_subfolder: "YouTube".into(),
+            gdrive_client_id: String::new(),
+            gdrive_client_secret: String::new(),
+            gdrive_refresh_token: String::new(),
+            gdrive_email: String::new(),
+            gdrive_folder: "Debrid Music".into(),
+            gdrive_auto_upload: false,
+            gdrive_keep_structure: true,
+            gdrive_in_app_login: true,
             torbox_api_key: String::new(),
             torbox_seed: SeedMode::Auto,
             torbox_allow_zip: true,
@@ -206,6 +268,11 @@ pub fn config_dir() -> PathBuf {
     directories::ProjectDirs::from("de", "debrid-music", "Debrid Music")
         .map(|p| p.config_dir().to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Hier landen yt-dlp und ffmpeg, wenn das Programm sie selbst installiert.
+pub fn tools_dir() -> PathBuf {
+    config_dir().join("bin")
 }
 
 fn config_path() -> PathBuf {

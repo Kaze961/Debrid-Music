@@ -1,4 +1,5 @@
-//! Download-Warteschlange: SoundCloud-Tracks und TorBox-Dateien lokal speichern.
+//! Download-Warteschlange: SoundCloud-Tracks, YouTube und TorBox-Dateien lokal
+//! speichern – und fertige Dateien zu Google Drive hochladen.
 
 use anyhow::{bail, Context, Result};
 use futures_util::StreamExt;
@@ -7,7 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tokio::io::AsyncWriteExt;
 
-use crate::config::{ConvertTarget, Settings};
+use crate::config::{ConvertTarget, Settings, YtMode};
+use crate::gdrive::{Creds, GDrive, UploadOutcome};
 use crate::soundcloud::{parse_m3u8, Codec, SoundCloud, StreamSource, Track};
 use crate::torbox::TorBox;
 use crate::util::sanitize_filename;
@@ -17,11 +19,24 @@ pub enum JobStatus {
     Queued,
     Preparing,
     Downloading,
+    Uploading,
     Processing,
     Done,
     Skipped,
     Failed(String),
     Cancelled,
+}
+
+impl Job {
+    #[cfg(test)]
+    fn kind_name(&self) -> &'static str {
+        match self.kind {
+            JobKind::SoundCloud { .. } => "SoundCloud",
+            JobKind::TorBox { .. } => "TorBox",
+            JobKind::YouTube { .. } => "YouTube",
+            JobKind::GDrive { .. } => "GDrive",
+        }
+    }
 }
 
 impl JobStatus {
@@ -42,6 +57,9 @@ pub struct PlaylistCtx {
 pub enum JobKind {
     SoundCloud { track: Box<Track>, playlist: Option<PlaylistCtx> },
     TorBox { torrent_id: u64, file_id: Option<u64>, rel_path: String },
+    YouTube { url: String, mode: YtMode, playlist: Option<PlaylistCtx> },
+    /// Lokale Datei → Google Drive (`folders` = Ordnerkette im Drive)
+    GDrive { path: PathBuf, folders: Vec<String> },
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +85,7 @@ pub struct Downloader {
     settings: Arc<RwLock<Settings>>,
     sc: Arc<SoundCloud>,
     torbox: TorBox,
+    gdrive: Arc<GDrive>,
     http: reqwest::Client,
     rt: tokio::runtime::Handle,
     ctx: egui::Context,
@@ -77,6 +96,7 @@ impl Downloader {
         settings: Arc<RwLock<Settings>>,
         sc: Arc<SoundCloud>,
         torbox: TorBox,
+        gdrive: Arc<GDrive>,
         http: reqwest::Client,
         rt: tokio::runtime::Handle,
         ctx: egui::Context,
@@ -88,6 +108,7 @@ impl Downloader {
             settings,
             sc,
             torbox,
+            gdrive,
             http,
             rt,
             ctx,
@@ -106,6 +127,34 @@ impl Downloader {
     pub fn enqueue_torbox(self: &Arc<Self>, torrent_id: u64, file_id: Option<u64>, rel_path: String, size: u64) {
         let title = rel_path.rsplit('/').next().unwrap_or(&rel_path).to_string();
         let id = self.enqueue(title, "TorBox".into(), JobKind::TorBox { torrent_id, file_id, rel_path });
+        self.update(id, |j| j.bytes_total = size);
+    }
+
+    pub fn enqueue_youtube(self: &Arc<Self>, title: String, channel: String, url: String, mode: YtMode, playlist: Option<PlaylistCtx>) {
+        let subtitle = match &playlist {
+            Some(p) => format!("{channel} · {} ({}/{})", p.title, p.index, p.total),
+            None => channel,
+        };
+        self.enqueue(title, subtitle, JobKind::YouTube { url, mode, playlist });
+    }
+
+    /// Datei zu Google Drive hochladen. Liegt sie im Download-Ordner, wird die
+    /// Ordnerstruktur (falls eingestellt) im Drive nachgebaut.
+    pub fn enqueue_upload(self: &Arc<Self>, path: PathBuf) {
+        let s = self.settings.read().unwrap().clone();
+        let mut folders: Vec<String> = Vec::new();
+        if !s.gdrive_folder.trim().is_empty() {
+            folders.push(s.gdrive_folder.trim().to_string());
+        }
+        if s.gdrive_keep_structure {
+            if let Some(rel) = path.parent().and_then(|p| p.strip_prefix(&s.download_dir).ok()) {
+                folders.extend(rel.components().filter_map(|c| c.as_os_str().to_str()).map(|c| c.to_string()));
+            }
+        }
+        let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let target = if folders.is_empty() { "Meine Ablage".to_string() } else { folders.join(" / ") };
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let id = self.enqueue(title, format!("→ Google Drive: {target}"), JobKind::GDrive { path, folders });
         self.update(id, |j| j.bytes_total = size);
     }
 
@@ -144,7 +193,7 @@ impl Downloader {
             let result = me.run(id).await;
             me.running.fetch_sub(1, Ordering::SeqCst);
             match result {
-                Ok(()) => {}
+                Ok(()) => me.maybe_auto_upload(id),
                 Err(e) => {
                     let cancelled = cancel.load(Ordering::Relaxed);
                     me.update(id, |j| {
@@ -155,6 +204,22 @@ impl Downloader {
         });
         self.ctx.request_repaint();
         id
+    }
+
+    /// Nach einem fertigen Download: automatisch zu Drive, falls eingestellt.
+    fn maybe_auto_upload(self: &Arc<Self>, id: u64) {
+        let Some(j) = self.job(id) else { return };
+        if j.status != JobStatus::Done || matches!(j.kind, JobKind::GDrive { .. }) {
+            return;
+        }
+        let Some(path) = j.path else { return };
+        let auto = {
+            let s = self.settings.read().unwrap();
+            s.gdrive_auto_upload && Creds::from_settings(&s).is_ready()
+        };
+        if auto && path.is_file() {
+            self.enqueue_upload(path);
+        }
     }
 
     fn update(&self, id: u64, f: impl FnOnce(&mut Job)) {
@@ -192,8 +257,228 @@ impl Downloader {
         match job.kind {
             JobKind::SoundCloud { track, playlist } => self.run_soundcloud(id, *track, playlist, job.cancel).await,
             JobKind::TorBox { torrent_id, file_id, rel_path } => self.run_torbox(id, torrent_id, file_id, &rel_path, job.cancel).await,
+            JobKind::YouTube { url, mode, playlist } => self.run_youtube(id, &url, mode, playlist, job.cancel).await,
+            JobKind::GDrive { path, folders } => self.run_gdrive(id, &path, &folders, job.cancel).await,
         }
     }
+
+    async fn run_gdrive(&self, id: u64, path: &Path, folders: &[String], cancel: Arc<AtomicBool>) -> Result<()> {
+        let creds = Creds::from_settings(&self.settings.read().unwrap());
+        if !path.is_file() {
+            bail!("Datei nicht gefunden: {}", path.display());
+        }
+        let parent = self.gdrive.ensure_path(&creds, folders).await?;
+        self.update(id, |j| j.status = JobStatus::Uploading);
+        let outcome = self
+            .gdrive
+            .upload(&creds, path, &parent, &cancel, |done, total| {
+                self.update(id, |j| {
+                    j.bytes_done = done;
+                    j.bytes_total = total;
+                    j.progress = if total > 0 { done as f32 / total as f32 } else { 1.0 };
+                })
+            })
+            .await?;
+        self.update(id, |j| {
+            j.progress = 1.0;
+            j.path = Some(path.to_path_buf());
+            match outcome {
+                UploadOutcome::Uploaded => j.status = JobStatus::Done,
+                UploadOutcome::AlreadyThere => {
+                    j.status = JobStatus::Skipped;
+                    j.note = Some("Liegt schon im Drive-Ordner".into());
+                }
+            }
+        });
+        Ok(())
+    }
+
+    async fn run_youtube(&self, id: u64, url: &str, mode: YtMode, playlist: Option<PlaylistCtx>, cancel: Arc<AtomicBool>) -> Result<()> {
+        use tokio::io::AsyncBufReadExt;
+
+        let s = self.settings.read().unwrap().clone();
+        let exe = crate::youtube::find_ytdlp(&s.yt_dlp_path)
+            .await
+            .context("yt-dlp nicht gefunden – Einstellungen → YouTube → „yt-dlp installieren“")?;
+        let ffmpeg = find_ffmpeg(&s.ffmpeg_path).await;
+
+        let mut dir = s.download_dir.clone();
+        if !s.yt_subfolder.trim().is_empty() {
+            dir.push(sanitize_filename(s.yt_subfolder.trim()));
+        }
+        if let (Some(p), true) = (&playlist, s.yt_playlist_subfolder) {
+            dir.push(sanitize_filename(&p.title));
+        }
+        tokio::fs::create_dir_all(&dir).await.with_context(|| format!("Ordner {} nicht anlegbar", dir.display()))?;
+
+        let prefix = match &playlist {
+            Some(p) => format!("{:02} - ", p.index),
+            None => String::new(),
+        };
+        let template = format!("{prefix}%(title)s.%(ext)s");
+
+        let mut args: Vec<String> = [
+            "--newline",
+            "--no-colors",
+            "--no-playlist",
+            "--no-warnings",
+            "--encoding",
+            "utf-8",
+            "--progress",
+            "--no-simulate",
+            "--progress-template",
+            "download:DMP|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s",
+            "--print",
+            "after_move:DMF|%(filepath)s",
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .collect();
+        args.extend(["-P".to_string(), dir.to_string_lossy().into_owned(), "-o".to_string(), template]);
+        if let Some(ff) = &ffmpeg {
+            if ff.components().count() > 1 {
+                args.push("--ffmpeg-location".into());
+                args.push(ff.to_string_lossy().into_owned());
+            }
+        }
+        let mut notes: Vec<String> = Vec::new();
+        let quality;
+        match mode {
+            YtMode::Audio => {
+                if ffmpeg.is_some() {
+                    args.extend(["-f".into(), "bestaudio/best".into(), "-x".into()]);
+                    if s.yt_audio_convert == ConvertTarget::Mp3 {
+                        args.extend(["--audio-format".into(), "mp3".into(), "--audio-quality".into(), "320K".into()]);
+                        quality = "Audio · MP3 320".to_string();
+                    } else {
+                        args.extend(["--audio-format".into(), "best".into()]);
+                        quality = "Audio · Original".to_string();
+                    }
+                } else {
+                    args.extend(["-f".into(), "bestaudio[ext=m4a]/bestaudio".into()]);
+                    quality = "Audio · Original".to_string();
+                    if s.yt_audio_convert == ConvertTarget::Mp3 {
+                        notes.push("MP3-Umwandlung braucht ffmpeg".into());
+                    }
+                }
+            }
+            YtMode::Video => {
+                let h = s.yt_video_height;
+                let hf = if h > 0 { format!("[height<={h}]") } else { String::new() };
+                if ffmpeg.is_none() {
+                    // YouTube liefert Bild und Ton getrennt – ohne ffmpeg nicht zusammenfügbar
+                    bail!("Video-Download braucht ffmpeg – Einstellungen → Allgemein → „ffmpeg installieren“");
+                }
+                {
+                    args.extend(["-f".into(), format!("bv*{hf}+ba/b{hf}/b")]);
+                    let mut sort = Vec::new();
+                    if h > 0 {
+                        sort.push(format!("res:{h}"));
+                    }
+                    if s.yt_video_compat {
+                        sort.extend(["vcodec:h264".to_string(), "acodec:m4a".to_string()]);
+                        args.extend(["--merge-output-format".into(), "mp4".into()]);
+                    } else {
+                        args.extend(["--merge-output-format".into(), "mkv".into()]);
+                    }
+                    if !sort.is_empty() {
+                        args.extend(["-S".into(), sort.join(",")]);
+                    }
+                }
+                quality = format!("Video · {}", crate::config::yt_height_label(h));
+            }
+        }
+        if s.yt_embed_meta && ffmpeg.is_some() {
+            args.extend(["--embed-metadata".into(), "--embed-thumbnail".into()]);
+            if mode == YtMode::Video {
+                args.push("--embed-chapters".into());
+            }
+        }
+        args.push("--".into());
+        args.push(url.to_string());
+        self.update(id, |j| j.quality = quality.clone());
+
+        let mut cmd = tokio::process::Command::new(&exe);
+        cmd.args(&args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        hide_window(&mut cmd);
+        let mut child = cmd.spawn().context("yt-dlp konnte nicht gestartet werden")?;
+        let stdout = child.stdout.take().context("stdout")?;
+        let stderr = child.stderr.take().context("stderr")?;
+        let err_task = tokio::spawn(async move {
+            let mut buf = String::new();
+            let mut lines = tokio::io::BufReader::new(stderr).lines();
+            while let Ok(Some(l)) = lines.next_line().await {
+                buf.push_str(&l);
+                buf.push('\n');
+            }
+            buf
+        });
+
+        self.update(id, |j| j.status = JobStatus::Downloading);
+        let mut lines = tokio::io::BufReader::new(stdout).lines();
+        let mut final_path: Option<PathBuf> = None;
+        let mut downloaded_any = false;
+        // yt-dlp lädt Video und Audio getrennt – Bytes über beide Teile summieren
+        let mut part_base: u64 = 0;
+        let mut last_total: u64 = 0;
+        let mut last_done: u64 = 0;
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(300));
+        loop {
+            tokio::select! {
+                line = lines.next_line() => {
+                    let Ok(Some(line)) = line else { break };
+                    if let Some(rest) = line.strip_prefix("DMP|") {
+                        downloaded_any = true;
+                        let (done, total) = parse_progress(rest);
+                        if done < last_done && last_total > 0 {
+                            part_base += last_total;
+                        }
+                        last_done = done;
+                        last_total = total;
+                        self.update(id, |j| {
+                            j.status = JobStatus::Downloading;
+                            j.bytes_done = part_base + done;
+                            j.bytes_total = part_base + total;
+                            j.progress = if total > 0 { done as f32 / total as f32 } else { 0.0 };
+                        });
+                    } else if let Some(p) = line.strip_prefix("DMF|") {
+                        final_path = Some(PathBuf::from(p.trim()));
+                    } else if line.contains("has already been downloaded") {
+                        notes.push("Bereits vorhanden".into());
+                    } else if ["[ExtractAudio]", "[Merger]", "[EmbedThumbnail]", "[Metadata]", "[VideoConvertor]"].iter().any(|k| line.contains(k)) {
+                        self.update(id, |j| j.status = JobStatus::Processing);
+                    }
+                }
+                _ = tick.tick() => {
+                    if cancel.load(Ordering::Relaxed) {
+                        let _ = child.kill().await;
+                        bail!("Abgebrochen");
+                    }
+                }
+            }
+        }
+        let status = child.wait().await?;
+        let stderr = err_task.await.unwrap_or_default();
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Abgebrochen");
+        }
+        if !status.success() {
+            bail!("{}", crate::youtube::last_error(&stderr));
+        }
+        let skipped = !downloaded_any && final_path.as_ref().is_some_and(|p| p.exists());
+        self.update(id, |j| {
+            j.status = if skipped { JobStatus::Skipped } else { JobStatus::Done };
+            j.progress = 1.0;
+            j.path = final_path.clone();
+            j.note = (!notes.is_empty()).then(|| notes.join(" · "));
+        });
+        Ok(())
+    }
+
 
     async fn run_torbox(&self, id: u64, torrent_id: u64, file_id: Option<u64>, rel_path: &str, cancel: Arc<AtomicBool>) -> Result<()> {
         let (key, dir) = {
@@ -436,6 +721,14 @@ impl Downloader {
     }
 }
 
+/// Fortschrittszeile von yt-dlp: `geladen|gesamt|geschätzt` (Werte können „NA“ sein).
+fn parse_progress(rest: &str) -> (u64, u64) {
+    let v: Vec<Option<f64>> = rest.split('|').map(|x| x.trim().parse::<f64>().ok()).collect();
+    let done = v.first().copied().flatten().unwrap_or(0.0) as u64;
+    let total = v.get(1).copied().flatten().or_else(|| v.get(2).copied().flatten()).unwrap_or(0.0) as u64;
+    (done, total)
+}
+
 fn part_path(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(".part");
@@ -526,6 +819,7 @@ pub async fn find_ffmpeg(configured: &str) -> Option<PathBuf> {
             candidates.push(dir.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }));
         }
     }
+    candidates.push(crate::config::tools_dir().join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }));
     candidates.push(PathBuf::from("ffmpeg"));
     for c in candidates {
         let mut cmd = tokio::process::Command::new(&c);
@@ -540,8 +834,70 @@ pub async fn find_ffmpeg(configured: &str) -> Option<PathBuf> {
     None
 }
 
+const FFMPEG_URL: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
+
+/// Lädt ffmpeg + ffprobe (Builds des yt-dlp-Projekts) in den Programmordner.
+/// `progress(geladen, gesamt)`.
+pub async fn install_ffmpeg(http: &reqwest::Client, progress: impl Fn(u64, u64)) -> Result<PathBuf> {
+    if !cfg!(windows) {
+        bail!("Automatische Installation nur unter Windows – bitte ffmpeg über den Paketmanager installieren");
+    }
+    let dir = crate::config::tools_dir();
+    tokio::fs::create_dir_all(&dir).await?;
+    let zip_path = dir.join("ffmpeg-download.zip.part");
+    let resp = http.get(FFMPEG_URL).send().await.context("GitHub nicht erreichbar")?;
+    if !resp.status().is_success() {
+        bail!("ffmpeg-Download fehlgeschlagen: HTTP {}", resp.status());
+    }
+    let total = resp.content_length().unwrap_or(0);
+    let mut file = tokio::fs::File::create(&zip_path).await?;
+    let mut stream = resp.bytes_stream();
+    let mut done = 0u64;
+    let mut last = std::time::Instant::now();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.context("ffmpeg-Download abgebrochen")?;
+        file.write_all(&chunk).await?;
+        done += chunk.len() as u64;
+        if last.elapsed().as_millis() > 200 {
+            last = std::time::Instant::now();
+            progress(done, total);
+        }
+    }
+    file.flush().await?;
+    drop(file);
+    progress(done, total);
+
+    let dir2 = dir.clone();
+    let zp = zip_path.clone();
+    let res = tokio::task::spawn_blocking(move || -> Result<()> {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&zp)?).context("ffmpeg-Archiv beschädigt")?;
+        let mut found = 0;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i)?;
+            let name = entry.name()?.replace('\\', "/");
+            let Some(file_name) = name.rsplit('/').next() else { continue };
+            if name.contains("/bin/") && (file_name == "ffmpeg.exe" || file_name == "ffprobe.exe") {
+                let tmp = dir2.join(format!("{file_name}.part"));
+                let mut out = std::fs::File::create(&tmp)?;
+                std::io::copy(&mut entry, &mut out)?;
+                drop(out);
+                std::fs::rename(&tmp, dir2.join(file_name))?;
+                found += 1;
+            }
+        }
+        if found < 2 {
+            bail!("ffmpeg.exe/ffprobe.exe nicht im Archiv gefunden");
+        }
+        Ok(())
+    })
+    .await?;
+    let _ = tokio::fs::remove_file(&zip_path).await;
+    res?;
+    Ok(dir.join("ffmpeg.exe"))
+}
+
 #[allow(unused_variables)]
-fn hide_window(cmd: &mut tokio::process::Command) {
+pub(crate) fn hide_window(cmd: &mut tokio::process::Command) {
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -566,6 +922,71 @@ async fn run_ffmpeg(ff: &Path, input: &Path, output: &Path, args: &[&str]) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Netzwerktest: `cargo test -- --ignored youtube_end_to_end`
+    #[test]
+    #[ignore]
+    fn youtube_end_to_end() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let tmp = std::env::temp_dir().join(format!("dm-yt-test-{}", std::process::id()));
+        let mut s = Settings::default();
+        s.download_dir = tmp.clone();
+        let http = crate::util::http_client();
+        let exe = rt.block_on(async {
+            match crate::youtube::find_ytdlp("").await {
+                Some(p) => p,
+                None => crate::youtube::install_ytdlp(&http).await.expect("Installation"),
+            }
+        });
+        let ff = rt.block_on(async {
+            match find_ffmpeg("").await {
+                Some(p) => p,
+                None => install_ffmpeg(&http, |_, _| {}).await.expect("ffmpeg-Installation"),
+            }
+        });
+        s.ffmpeg_path = ff.to_string_lossy().into_owned();
+        let found = rt.block_on(crate::youtube::search(&exe, "me at the zoo", 3)).expect("Suche");
+        assert!(!found.entries.is_empty(), "keine Suchtreffer");
+        let one = rt.block_on(crate::youtube::resolve(&exe, "https://www.youtube.com/watch?v=jNQXAC9IVRw")).expect("Link");
+        assert_eq!(one.entries[0].id, "jNQXAC9IVRw");
+
+        let settings = Arc::new(RwLock::new(s));
+        let dl = Downloader::new(
+            settings,
+            SoundCloud::new(http.clone()),
+            TorBox::new(http.clone()),
+            GDrive::new(http.clone()),
+            http,
+            rt.handle().clone(),
+            egui::Context::default(),
+        );
+        let url = "https://www.youtube.com/watch?v=jNQXAC9IVRw".to_string();
+        dl.enqueue_youtube("Me at the zoo".into(), "jawed".into(), url.clone(), YtMode::Audio, None);
+        dl.enqueue_youtube("Me at the zoo".into(), "jawed".into(), url, YtMode::Video, None);
+        let start = std::time::Instant::now();
+        loop {
+            let jobs = dl.jobs.lock().unwrap().clone();
+            if jobs.iter().all(|j| j.status.is_finished()) {
+                for j in &jobs {
+                    eprintln!("{:?} {:?} {} {:?} {:?}", j.status, j.kind_name(), j.quality, j.path, j.note);
+                    assert_eq!(j.status, JobStatus::Done);
+                    let p = j.path.as_ref().expect("Pfad");
+                    assert!(p.exists() && std::fs::metadata(p).unwrap().len() > 10_000, "Datei fehlt: {p:?}");
+                }
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 300, "Zeitüberschreitung");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        let _ = std::fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn ytdlp_progress() {
+        assert_eq!(parse_progress("1024|4096|NA"), (1024, 4096));
+        assert_eq!(parse_progress("1024|NA|8000.5"), (1024, 8000));
+        assert_eq!(parse_progress("NA|NA|NA"), (0, 0));
+    }
 
     #[test]
     fn template() {

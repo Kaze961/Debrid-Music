@@ -4,6 +4,7 @@ pub mod soundcloud;
 pub mod theme;
 pub mod torbox;
 pub mod torrents;
+pub mod youtube;
 
 use egui::{Align2, Color32, CornerRadius, Margin, RichText, Sense, Stroke, Vec2};
 
@@ -22,6 +23,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 24, right: 24, top: 18, bottom: 12 }))
         .show(ui, |ui| match app.tab {
             Tab::SoundCloud => soundcloud::show(app, ui),
+            Tab::YouTube => youtube::show(app, ui),
             Tab::Torrents => torrents::show(app, ui),
             Tab::TorBox => torbox::show(app, ui),
             Tab::Downloads => downloads::show(app, ui),
@@ -58,8 +60,9 @@ fn nav(app: &mut App, ui: &mut egui::Ui) {
     let active_dl = app.dl.jobs.lock().unwrap().iter().filter(|j| !j.status.is_finished()).count();
     let tb_active = app.tb_list.iter().filter(|t| !t.is_ready()).count();
 
-    let items: [(Tab, &str, &str, Option<usize>); 5] = [
+    let items: [(Tab, &str, &str, Option<usize>); 6] = [
         (Tab::SoundCloud, "☁", "SoundCloud", None),
+        (Tab::YouTube, "▶", "YouTube", None),
         (Tab::Torrents, "🔍", "Torrent-Suche", None),
         (Tab::TorBox, "📦", "TorBox", (tb_active > 0).then_some(tb_active)),
         (Tab::Downloads, "⬇", "Downloads", (active_dl > 0).then_some(active_dl)),
@@ -97,7 +100,7 @@ fn nav(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(2.0);
     }
 
-    ui.add_space((ui.available_height() - 128.0).max(8.0));
+    ui.add_space((ui.available_height() - 176.0).max(8.0));
     {
         // Status-Kärtchen
         card_frame().show(ui, |ui| {
@@ -133,6 +136,25 @@ fn nav(app: &mut App, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(ff.0).color(ff.1));
                 ui.label(RichText::new(ff.2).size(12.5));
+            });
+            let yt = match &app.ytdlp {
+                Some(Some(_)) => ("●", GREEN, "yt-dlp bereit"),
+                Some(None) => ("●", YELLOW, "yt-dlp fehlt"),
+                None => ("●", MUTED, "yt-dlp wird geprüft…"),
+            };
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(yt.0).color(yt.1));
+                ui.label(RichText::new(yt.2).size(12.5));
+            });
+            let gd = match (&app.gd_user, app.gdrive_ready()) {
+                (Some(Ok(_)), _) => ("●", GREEN, "Google Drive verbunden"),
+                (Some(Err(_)), _) => ("●", RED, "Google Drive: Fehler"),
+                (None, true) => ("●", MUTED, "Google Drive wird geprüft…"),
+                (None, false) => ("●", MUTED, "Google Drive: nicht verbunden"),
+            };
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(gd.0).color(gd.1));
+                ui.label(RichText::new(gd.2).size(12.5));
             });
             let jobs = app.dl.jobs.lock().unwrap();
             let done = jobs.iter().filter(|j| j.status == JobStatus::Done).count();

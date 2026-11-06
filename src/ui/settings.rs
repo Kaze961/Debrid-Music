@@ -2,7 +2,7 @@ use egui::RichText;
 
 use super::theme::*;
 use crate::app::{App, Msg, ToastKind};
-use crate::config::{ConvertTarget, FormatPreference, SeedMode, TorznabFeed};
+use crate::config::{yt_height_label, ConvertTarget, FormatPreference, SeedMode, TorznabFeed, YtMode, YT_HEIGHTS};
 
 fn row(ui: &mut egui::Ui, label: &str, hint: &str, add: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
     let mut changed = false;
@@ -36,12 +36,33 @@ fn section(ui: &mut egui::Ui, title: &str, icon: &str, add: impl FnOnce(&mut egu
     ui.add_space(12.0);
 }
 
+/// Knopf bzw. Fortschritt für die ffmpeg-Installation.
+pub fn ffmpeg_install_button(state: Option<(u64, u64)>, ui: &mut egui::Ui, actions: &mut Vec<&'static str>) {
+    match state {
+        Some((d, t)) => {
+            ui.add(egui::Spinner::new().color(ACCENT));
+            let txt = if t > 0 {
+                format!("ffmpeg wird geladen … {} / {}", crate::util::human_size(d), crate::util::human_size(t))
+            } else {
+                "ffmpeg wird geladen …".to_string()
+            };
+            ui.label(muted(txt));
+        }
+        None => {
+            if accent_button(ui, "ffmpeg installieren").on_hover_text("Lädt ffmpeg + ffprobe von GitHub (ca. 200 MB, entpackt ~250 MB)").clicked() {
+                actions.push("ffmpeg_install");
+            }
+        }
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     heading(ui, "Einstellungen", "Änderungen werden automatisch gespeichert.");
     let mut changed = false;
     let mut actions: Vec<&'static str> = Vec::new();
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let app_ffmpeg_install = app.ffmpeg_install;
         let c = &mut app.cfg;
 
         section(ui, "Allgemein", "⚙", |ui| {
@@ -81,7 +102,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     ui.label(RichText::new(format!("✔ ffmpeg gefunden: {}", p.display())).color(GREEN));
                 }
                 Some(None) => {
-                    ui.label(RichText::new("⚠ ffmpeg nicht gefunden – Downloads funktionieren trotzdem").color(YELLOW));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("⚠ ffmpeg nicht gefunden – nötig für YouTube-Videos und MP3-Umwandlung").color(YELLOW));
+                        ffmpeg_install_button(app_ffmpeg_install, ui, &mut actions);
+                    });
                 }
                 None => {}
             }
@@ -131,6 +155,154 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             changed |= row(ui, "OAuth-Token (Go+)", "Optional: für 256-kbps-AAC mit Go+-Abo. Im Browser auf soundcloud.com eingeloggt → Cookie „oauth_token“.", |ui| {
                 text(ui, &mut c.sc_oauth_token, "2-123456-…", true)
             });
+        });
+
+        section(ui, "YouTube", "▶", |ui| {
+            changed |= row(ui, "yt-dlp", "Lädt die Videos. Leer lassen = automatisch suchen (neben der .exe, im Programmordner oder im PATH).", |ui| {
+                let mut ch = false;
+                ui.horizontal(|ui| {
+                    ch = ui.add(egui::TextEdit::singleline(&mut c.yt_dlp_path).hint_text("automatisch").desired_width(330.0)).changed();
+                    if ui.button("Prüfen").clicked() {
+                        actions.push("ytdlp_check");
+                    }
+                });
+                ch
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(218.0);
+                match &app.ytdlp {
+                    Some(Some(p)) => {
+                        ui.label(RichText::new(format!("✔ yt-dlp gefunden: {}", p.display())).color(GREEN));
+                        if ui.button("Aktualisieren").on_hover_text("YouTube ändert öfter etwas – bei Fehlern zuerst aktualisieren").clicked() {
+                            actions.push("ytdlp_update");
+                        }
+                    }
+                    Some(None) => {
+                        ui.label(RichText::new("⚠ yt-dlp nicht gefunden").color(YELLOW));
+                        if app.ytdlp_busy {
+                            ui.add(egui::Spinner::new().color(ACCENT));
+                        } else if accent_button(ui, "yt-dlp installieren").on_hover_text("Lädt die offizielle yt-dlp.exe von GitHub (ca. 18 MB)").clicked() {
+                            actions.push("ytdlp_install");
+                        }
+                    }
+                    None => {
+                        ui.label(muted("wird geprüft …"));
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            changed |= row(ui, "Standard", "Kann auch direkt im YouTube-Tab umgeschaltet werden", |ui| {
+                let mut ch = false;
+                ui.horizontal(|ui| {
+                    for m in [YtMode::Audio, YtMode::Video] {
+                        ch |= ui.radio_value(&mut c.yt_mode, m, m.label()).changed();
+                    }
+                });
+                ch
+            });
+            changed |= row(ui, "Audio", "", |ui| {
+                let mut ch = false;
+                ch |= ui.radio_value(&mut c.yt_audio_convert, ConvertTarget::Keep, "Originalqualität behalten (Opus/M4A, empfohlen)").changed();
+                ch |= ui.radio_value(&mut c.yt_audio_convert, ConvertTarget::Mp3, "In MP3 320 kbps umwandeln").changed();
+                ch
+            });
+            changed |= row(ui, "Video-Auflösung", "Höchstens diese Auflösung; ist sie nicht verfügbar, die nächstkleinere", |ui| {
+                let mut ch = false;
+                egui::ComboBox::from_id_salt("yt_h").selected_text(yt_height_label(c.yt_video_height)).width(260.0).show_ui(ui, |ui| {
+                    for (h, l) in YT_HEIGHTS {
+                        ch |= ui.selectable_value(&mut c.yt_video_height, h, l).changed();
+                    }
+                });
+                ch
+            });
+            changed |= row(ui, "Video-Format", "", |ui| {
+                let mut ch = false;
+                ch |= ui.radio_value(&mut c.yt_video_compat, true, "MP4 mit H.264 – spielt auf jedem Gerät (empfohlen)").changed();
+                ch |= ui.radio_value(&mut c.yt_video_compat, false, "Beste Qualität (VP9/AV1, MKV) – nötig für 4K").changed();
+                ch
+            });
+            changed |= row(ui, "Extras", "Video+Audio zusammenfügen, MP3-Umwandlung und Metadaten brauchen ffmpeg (siehe „Allgemein“).", |ui| {
+                let a = ui.checkbox(&mut c.yt_embed_meta, "Titel, Kanal, Thumbnail und Kapitel einbetten").changed();
+                let b = ui.checkbox(&mut c.yt_playlist_subfolder, "Playlists in eigenen Unterordner").changed();
+                a || b
+            });
+            changed |= row(ui, "Unterordner", "Ordner im Download-Ordner für YouTube; leer = direkt hinein", |ui| text(ui, &mut c.yt_subfolder, "YouTube", false));
+        });
+
+        section(ui, "Google Drive", "⬆", |ui| {
+            let ready = !c.gdrive_refresh_token.is_empty();
+            if ready {
+                ui.horizontal(|ui| {
+                    match &app.gd_user {
+                        Some(Ok(email)) => {
+                            ui.label(RichText::new(format!("✔ Verbunden als {email}")).color(GREEN));
+                        }
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(format!("⚠ {e}")).color(RED));
+                        }
+                        None => {
+                            ui.label(muted(format!("Verbunden als {} – wird geprüft …", c.gdrive_email)));
+                        }
+                    }
+                    if ui.button("Verbindung testen").clicked() {
+                        actions.push("gd_check");
+                    }
+                    if ui.button("Abmelden").clicked() {
+                        actions.push("gd_logout");
+                    }
+                });
+                ui.add_space(6.0);
+                changed |= row(ui, "Zielordner", "Ordner in „Meine Ablage“ – wird automatisch angelegt. Leer = oberste Ebene.", |ui| text(ui, &mut c.gdrive_folder, "Debrid Music", false));
+                changed |= row(ui, "Automatisch", "", |ui| ui.checkbox(&mut c.gdrive_auto_upload, "Fertige Downloads automatisch zu Google Drive hochladen").changed());
+                changed |= row(ui, "Ordnerstruktur", "", |ui| {
+                    ui.checkbox(&mut c.gdrive_keep_structure, "Unterordner aus dem Download-Ordner übernehmen (z.B. Playlists, Alben)").changed()
+                });
+                ui.horizontal(|ui| {
+                    ui.add_space(218.0);
+                    ui.label(RichText::new("Manuell hochladen: im Tab „Downloads“ über ⬆ bei einem fertigen Download oder „Dateien zu Drive …“.").size(12.0).color(MUTED));
+                });
+            } else {
+                ui.label(muted("Einmal anmelden, danach lädt das Programm Dateien direkt in dein Google Drive. Es sieht nur die Dateien, die es selbst hochlädt."));
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(RichText::new("So bekommst du Client-ID und Secret (einmalig, ca. 5 Minuten)").strong())
+                    .default_open(c.gdrive_client_id.is_empty())
+                    .show(ui, |ui| {
+                        for (i, step) in [
+                            "console.cloud.google.com öffnen → oben „Projekt auswählen“ → „Neues Projekt“ (Name egal, z.B. Debrid Music).",
+                            "Menü → „APIs & Dienste“ → „Bibliothek“ → „Google Drive API“ suchen → „Aktivieren“.",
+                            "„APIs & Dienste“ → „OAuth-Zustimmungsbildschirm“ (bzw. „Google Auth Platform“) → Erste Schritte: App-Name, deine E-Mail, Zielgruppe „Extern“.",
+                            "Unter „Zielgruppe“ auf „App veröffentlichen“ klicken – sonst läuft die Anmeldung nach 7 Tagen ab. Eine Prüfung durch Google ist dafür nicht nötig.",
+                            "„Clients“ (bzw. „Anmeldedaten“) → „Client erstellen“ → Anwendungstyp „Desktop-App“ → Erstellen.",
+                            "Client-ID und Clientschlüssel (Secret) unten einfügen und „Anmelden“ klicken.",
+                        ]
+                        .iter()
+                        .enumerate()
+                        {
+                            ui.label(RichText::new(format!("{}. {step}", i + 1)).size(12.5));
+                        }
+                        if ui.link("→ console.cloud.google.com öffnen").clicked() {
+                            let _ = open::that("https://console.cloud.google.com/apis/credentials");
+                        }
+                    });
+                ui.add_space(6.0);
+                changed |= row(ui, "Client-ID", "", |ui| text(ui, &mut c.gdrive_client_id, "1234567890-abc….apps.googleusercontent.com", false));
+                changed |= row(ui, "Client-Secret", "", |ui| text(ui, &mut c.gdrive_client_secret, "GOCSPX-…", true));
+                let can = !c.gdrive_client_id.trim().is_empty() && !c.gdrive_client_secret.trim().is_empty();
+                ui.horizontal(|ui| {
+                    ui.add_space(218.0);
+                    if app.gd_login_pending {
+                        ui.add(egui::Spinner::new().color(GDRIVE));
+                        ui.label(muted("Warte auf die Anmeldung im Fenster …"));
+                    } else {
+                        if ui.add_enabled(can, egui::Button::new(RichText::new("🔑 Mit Google anmelden").color(egui::Color32::WHITE).strong()).fill(GDRIVE)).clicked() {
+                            actions.push("gd_login");
+                        }
+                        if ui.add_enabled(can, egui::Button::new("Im Standard-Browser anmelden")).on_hover_text("Falls Google das eingebaute Fenster ablehnt („Browser nicht sicher“)").clicked() {
+                            actions.push("gd_login_browser");
+                        }
+                    }
+                });
+            }
         });
 
         section(ui, "TorBox", "📦", |ui| {
@@ -261,6 +433,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.check_ffmpeg();
             }
             "client_id" => app.refresh_client_id(),
+            "ytdlp_check" => {
+                app.ytdlp = None;
+                app.check_ytdlp();
+            }
+            "ytdlp_install" => app.install_ytdlp(),
+            "ffmpeg_install" => app.install_ffmpeg(),
+            "ytdlp_update" => app.update_ytdlp(),
+            "gd_login" => app.gdrive_login(true),
+            "gd_login_browser" => app.gdrive_login(false),
+            "gd_logout" => app.gdrive_logout(),
+            "gd_check" => app.gdrive_check(),
             "torbox" => {
                 app.tb_user = None;
                 app.torbox_refresh_user();

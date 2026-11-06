@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use crate::config::Settings;
 use crate::downloader::{Downloader, PlaylistCtx};
+use crate::gdrive::{Creds, GDrive, LoginResult};
+use crate::youtube::{YtEntry, YtListing};
 use crate::soundcloud::{Playlist, ScPage, SearchKind, SoundCloud, Track, User};
 use crate::torbox::{TbTorrent, TbUser, TorBox};
 use crate::trackers::{enabled_sources, Category, SourceId, TorrentResult, Trackers};
@@ -15,6 +17,7 @@ use crate::trackers::{enabled_sources, Category, SourceId, TorrentResult, Tracke
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     SoundCloud,
+    YouTube,
     Torrents,
     TorBox,
     Downloads,
@@ -45,6 +48,13 @@ pub enum Msg {
     Toast(String, ToastKind),
     ClientId(anyhow::Result<String>),
     Ffmpeg(Option<PathBuf>),
+    YtResults { gen: u64, result: anyhow::Result<YtListing> },
+    YtDlp(Option<PathBuf>),
+    FfmpegInstalled(anyhow::Result<PathBuf>),
+    FfmpegProgress(u64, u64),
+    YtDlpInstalled(anyhow::Result<PathBuf>),
+    GDriveLogin(anyhow::Result<LoginResult>),
+    GDriveUser(anyhow::Result<String>),
 }
 
 #[derive(Default)]
@@ -79,6 +89,7 @@ pub struct App {
     pub torbox: TorBox,
     pub trackers: Arc<Trackers>,
     pub dl: Arc<Downloader>,
+    pub gdrive: Arc<GDrive>,
 
     pub tab: Tab,
     pub toasts: Vec<Toast>,
@@ -96,6 +107,23 @@ pub struct App {
     pub sc_loading_playlists: HashSet<u64>,
     pub sc_client_id_status: Option<Result<String, String>>,
     pub ffmpeg: Option<Option<PathBuf>>,
+
+    // YouTube
+    pub yt_query: String,
+    pub yt_results: Vec<YtEntry>,
+    pub yt_playlist: Option<String>,
+    pub yt_loading: bool,
+    pub yt_error: Option<String>,
+    pub yt_gen: u64,
+    pub yt_selected: HashSet<String>,
+    pub ytdlp: Option<Option<PathBuf>>,
+    pub ytdlp_busy: bool,
+    /// Fortschritt der ffmpeg-Installation (geladen, gesamt)
+    pub ffmpeg_install: Option<(u64, u64)>,
+
+    // Google Drive
+    pub gd_user: Option<Result<String, String>>,
+    pub gd_login_pending: bool,
 
     // Torrents
     pub t_query: String,
@@ -137,7 +165,8 @@ impl App {
         let sc = SoundCloud::new(http.clone());
         let torbox = TorBox::new(http.clone());
         let trackers = Trackers::new(http.clone(), crate::util::http_client_no_magnet_redirect());
-        let dl = Downloader::new(shared_cfg.clone(), sc.clone(), torbox.clone(), http, rt.handle().clone(), cc.egui_ctx.clone());
+        let gdrive = GDrive::new(http.clone());
+        let dl = Downloader::new(shared_cfg.clone(), sc.clone(), torbox.clone(), gdrive.clone(), http, rt.handle().clone(), cc.egui_ctx.clone());
 
         let app = Self {
             rt,
@@ -151,6 +180,7 @@ impl App {
             torbox,
             trackers,
             dl,
+            gdrive,
             tab: Tab::SoundCloud,
             toasts: Vec::new(),
             sc_query: String::new(),
@@ -165,6 +195,18 @@ impl App {
             sc_loading_playlists: HashSet::new(),
             sc_client_id_status: None,
             ffmpeg: None,
+            yt_query: String::new(),
+            yt_results: Vec::new(),
+            yt_playlist: None,
+            yt_loading: false,
+            yt_error: None,
+            yt_gen: 0,
+            yt_selected: HashSet::new(),
+            ytdlp: None,
+            ytdlp_busy: false,
+            ffmpeg_install: None,
+            gd_user: None,
+            gd_login_pending: false,
             t_query: String::new(),
             t_category: Category::Music,
             t_disabled: HashSet::new(),
@@ -193,6 +235,10 @@ impl App {
         app.apply_service_config();
         if !cfg!(feature = "demo") {
             app.check_ffmpeg();
+            app.check_ytdlp();
+            if Creds::from_settings(&app.cfg).is_ready() {
+                app.spawn_gdrive_about();
+            }
         }
         if !app.cfg.torbox_api_key.is_empty() && !cfg!(feature = "demo") {
             app.torbox_refresh_user();
@@ -374,6 +420,232 @@ impl App {
             Msg::Toast(t, k) => self.toast(t, k),
             Msg::ClientId(r) => self.sc_client_id_status = Some(r.map_err(|e| format!("{e:#}"))),
             Msg::Ffmpeg(p) => self.ffmpeg = Some(p),
+            Msg::YtResults { gen, result } => {
+                if gen != self.yt_gen {
+                    return;
+                }
+                self.yt_loading = false;
+                match result {
+                    Ok(l) => {
+                        self.yt_error = None;
+                        self.yt_playlist = l.playlist;
+                        self.yt_results = l.entries;
+                    }
+                    Err(e) => self.yt_error = Some(format!("{e:#}")),
+                }
+            }
+            Msg::YtDlp(p) => self.ytdlp = Some(p),
+            Msg::FfmpegProgress(d, t) => {
+                if self.ffmpeg_install.is_some() {
+                    self.ffmpeg_install = Some((d, t));
+                }
+            }
+            Msg::FfmpegInstalled(r) => {
+                self.ffmpeg_install = None;
+                match r {
+                    Ok(p) => {
+                        self.toast("ffmpeg installiert ✔", ToastKind::Success);
+                        self.ffmpeg = Some(Some(p));
+                    }
+                    Err(e) => self.toast(format!("{e:#}"), ToastKind::Error),
+                }
+            }
+            Msg::YtDlpInstalled(r) => {
+                self.ytdlp_busy = false;
+                match r {
+                    Ok(p) => {
+                        self.toast("yt-dlp installiert ✔", ToastKind::Success);
+                        self.ytdlp = Some(Some(p));
+                    }
+                    Err(e) => self.toast(format!("{e:#}"), ToastKind::Error),
+                }
+            }
+            Msg::GDriveLogin(r) => {
+                self.gd_login_pending = false;
+                match r {
+                    Ok(l) => {
+                        self.cfg.gdrive_refresh_token = l.refresh_token;
+                        self.cfg.gdrive_email = l.email.clone();
+                        self.save_now();
+                        self.toast(format!("Mit Google Drive verbunden: {}", l.email), ToastKind::Success);
+                        self.gd_user = Some(Ok(l.email));
+                    }
+                    Err(e) => self.toast(format!("{e:#}"), ToastKind::Error),
+                }
+            }
+            Msg::GDriveUser(r) => {
+                if let Ok(email) = &r {
+                    if &self.cfg.gdrive_email != email {
+                        self.cfg.gdrive_email = email.clone();
+                        self.mark_cfg_dirty();
+                    }
+                }
+                self.gd_user = Some(r.map_err(|e| format!("{e:#}")));
+            }
+        }
+    }
+
+    pub fn install_ffmpeg(&mut self) {
+        if self.ffmpeg_install.is_some() {
+            return;
+        }
+        self.ffmpeg_install = Some((0, 0));
+        let http = crate::util::http_client();
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        self.spawn(async move {
+            let r = crate::downloader::install_ffmpeg(&http, |d, t| {
+                let _ = tx.send(Msg::FfmpegProgress(d, t));
+                ctx.request_repaint();
+            })
+            .await;
+            Msg::FfmpegInstalled(r)
+        });
+    }
+
+    // ---------- YouTube-Aktionen ----------
+
+    pub fn check_ytdlp(&self) {
+        let p = self.cfg.yt_dlp_path.clone();
+        self.spawn(async move { Msg::YtDlp(crate::youtube::find_ytdlp(&p).await) });
+    }
+
+    pub fn install_ytdlp(&mut self) {
+        if self.ytdlp_busy {
+            return;
+        }
+        self.ytdlp_busy = true;
+        let http = crate::util::http_client();
+        self.spawn(async move { Msg::YtDlpInstalled(crate::youtube::install_ytdlp(&http).await) });
+    }
+
+    pub fn update_ytdlp(&mut self) {
+        let Some(Some(exe)) = self.ytdlp.clone() else { return };
+        self.toast("yt-dlp wird aktualisiert …", ToastKind::Info);
+        self.spawn(async move {
+            match crate::youtube::update_ytdlp(&exe).await {
+                Ok(msg) => Msg::Toast(format!("yt-dlp: {msg}"), ToastKind::Success),
+                Err(e) => Msg::Toast(format!("{e:#}"), ToastKind::Error),
+            }
+        });
+    }
+
+    fn ytdlp_or_complain(&mut self) -> Option<PathBuf> {
+        match &self.ytdlp {
+            Some(Some(p)) => Some(p.clone()),
+            Some(None) => {
+                self.toast("yt-dlp fehlt – bitte unter Einstellungen → YouTube installieren", ToastKind::Error);
+                None
+            }
+            None => {
+                self.toast("yt-dlp wird noch gesucht …", ToastKind::Info);
+                None
+            }
+        }
+    }
+
+    pub fn yt_search(&mut self) {
+        let q = self.yt_query.trim().to_string();
+        if q.is_empty() {
+            return;
+        }
+        let Some(exe) = self.ytdlp_or_complain() else { return };
+        self.yt_gen += 1;
+        self.yt_loading = true;
+        self.yt_error = None;
+        self.yt_selected.clear();
+        let gen = self.yt_gen;
+        self.spawn(async move {
+            let result = if crate::youtube::is_url(&q) { crate::youtube::resolve(&exe, &q).await } else { crate::youtube::search(&exe, &q, 30).await };
+            Msg::YtResults { gen, result }
+        });
+    }
+
+    pub fn yt_download(&mut self, e: &YtEntry) {
+        if self.ytdlp_or_complain().is_none() {
+            return;
+        }
+        self.dl.enqueue_youtube(e.title.clone(), e.channel.clone(), e.url.clone(), self.cfg.yt_mode, None);
+        self.toast(format!("„{}“ zur Warteschlange hinzugefügt", e.title), ToastKind::Info);
+    }
+
+    /// Mehrere Einträge laden; bei aufgelösten Playlists mit Nummerierung/Unterordner.
+    pub fn yt_download_many(&mut self, entries: Vec<YtEntry>) {
+        if entries.is_empty() || self.ytdlp_or_complain().is_none() {
+            return;
+        }
+        let total = entries.len() as u32;
+        let pl = self.yt_playlist.clone();
+        for (i, e) in entries.into_iter().enumerate() {
+            let ctx = pl.as_ref().map(|t| PlaylistCtx { title: t.clone(), artist: e.channel.clone(), index: i as u32 + 1, total });
+            self.dl.enqueue_youtube(e.title, e.channel, e.url, self.cfg.yt_mode, ctx);
+        }
+        self.toast(format!("{total} Videos in die Warteschlange gelegt"), ToastKind::Info);
+    }
+
+    // ---------- Google-Drive-Aktionen ----------
+
+    pub fn gdrive_ready(&self) -> bool {
+        Creds::from_settings(&self.cfg).is_ready()
+    }
+
+    pub fn gdrive_login(&mut self, in_app: bool) {
+        if self.gd_login_pending {
+            return;
+        }
+        self.gd_login_pending = true;
+        self.save_now();
+        let gd = self.gdrive.clone();
+        let (id, secret) = (self.cfg.gdrive_client_id.clone(), self.cfg.gdrive_client_secret.clone());
+        self.spawn(async move { Msg::GDriveLogin(gd.login(&id, &secret, in_app).await) });
+    }
+
+    pub fn gdrive_logout(&mut self) {
+        self.cfg.gdrive_refresh_token.clear();
+        self.cfg.gdrive_email.clear();
+        self.gd_user = None;
+        self.save_now();
+        let gd = self.gdrive.clone();
+        self.rt.spawn(async move { gd.logout().await });
+        self.toast("Von Google Drive abgemeldet", ToastKind::Info);
+    }
+
+    pub fn gdrive_check(&mut self) {
+        self.gd_user = None;
+        self.spawn_gdrive_about();
+    }
+
+    fn spawn_gdrive_about(&self) {
+        let gd = self.gdrive.clone();
+        let creds = Creds::from_settings(&self.cfg);
+        self.spawn(async move { Msg::GDriveUser(gd.about(&creds).await) });
+    }
+
+    /// Dateien bzw. ganze Ordner (rekursiv) zu Drive hochladen.
+    pub fn upload_paths(&mut self, paths: Vec<PathBuf>) {
+        if !self.gdrive_ready() {
+            self.toast("Bitte zuerst unter Einstellungen → Google Drive anmelden", ToastKind::Error);
+            self.tab = Tab::Settings;
+            return;
+        }
+        let mut files = Vec::new();
+        let mut stack = paths;
+        while let Some(p) = stack.pop() {
+            if p.is_dir() {
+                if let Ok(rd) = std::fs::read_dir(&p) {
+                    stack.extend(rd.flatten().map(|e| e.path()));
+                }
+            } else if p.is_file() && !p.to_string_lossy().ends_with(".part") {
+                files.push(p);
+            }
+        }
+        files.sort();
+        let n = files.len();
+        for f in files {
+            self.dl.enqueue_upload(f);
+        }
+        if n > 0 {
+            self.toast(format!("{n} Datei(en) werden zu Google Drive hochgeladen"), ToastKind::Info);
         }
     }
 

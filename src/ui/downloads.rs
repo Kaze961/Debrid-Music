@@ -7,11 +7,25 @@ use crate::util::human_size;
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let jobs: Vec<Job> = app.dl.jobs.lock().unwrap().clone();
+    let drive = app.gdrive_ready();
+    let mut upload: Vec<std::path::PathBuf> = Vec::new();
     ui.horizontal(|ui| {
         ui.vertical(|ui| heading(ui, "Downloads", &format!("Gespeichert in: {}", app.cfg.download_dir.display())));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("🧹 Fertige entfernen").clicked() {
                 app.dl.clear_finished();
+            }
+            if drive {
+                if ui.button("⬆ Ordner zu Drive …").on_hover_text("Ganzen Ordner (mit Unterordnern) hochladen").clicked() {
+                    if let Some(p) = rfd::FileDialog::new().set_directory(&app.cfg.download_dir).pick_folder() {
+                        upload.push(p);
+                    }
+                }
+                if ui.button("⬆ Dateien zu Drive …").clicked() {
+                    if let Some(files) = rfd::FileDialog::new().set_directory(&app.cfg.download_dir).pick_files() {
+                        upload.extend(files);
+                    }
+                }
             }
             if ui.button("📂 Ordner öffnen").clicked() {
                 let _ = std::fs::create_dir_all(&app.cfg.download_dir);
@@ -27,7 +41,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     });
 
     if jobs.is_empty() {
-        empty_state(ui, "⬇", "Keine Downloads", "SoundCloud-Tracks und TorBox-Dateien erscheinen hier.");
+        empty_state(ui, "⬇", "Keine Downloads", "SoundCloud-Tracks, YouTube-Videos, TorBox-Dateien und Drive-Uploads erscheinen hier.");
+        if !upload.is_empty() {
+            app.upload_paths(upload);
+        }
         return;
     }
 
@@ -68,6 +85,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             let src = match j.kind {
                                 JobKind::SoundCloud { .. } => ("SoundCloud", ACCENT),
                                 JobKind::TorBox { .. } => ("TorBox", TORBOX),
+                                JobKind::YouTube { .. } => ("YouTube", YOUTUBE),
+                                JobKind::GDrive { .. } => ("Drive ⬆", GDRIVE),
                             };
                             badge(ui, src.0, src.1);
                             ui.add(egui::Label::new(RichText::new(&j.title).strong()).truncate());
@@ -86,7 +105,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                     format!("{} geladen", human_size(j.bytes_done))
                                 }
                             }
+                            JobStatus::Uploading => {
+                                if j.bytes_total > 0 {
+                                    format!("Hochladen {} / {}", human_size(j.bytes_done), human_size(j.bytes_total))
+                                } else {
+                                    "Hochladen …".into()
+                                }
+                            }
                             JobStatus::Processing => "Tags & Konvertierung …".into(),
+                            JobStatus::Done if matches!(j.kind, JobKind::GDrive { .. }) => "In Google Drive gespeichert".into(),
                             JobStatus::Done => "Fertig".into(),
                             JobStatus::Skipped => "Übersprungen".into(),
                             JobStatus::Failed(e) => format!("Fehler: {e}"),
@@ -108,6 +135,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 retry.push(j.id);
                             }
                         } else if let Some(p) = &j.path {
+                            if drive
+                                && j.status == JobStatus::Done
+                                && !matches!(j.kind, JobKind::GDrive { .. })
+                                && ui.button("⬆").on_hover_text("Zu Google Drive hochladen").clicked()
+                            {
+                                upload.push(p.clone());
+                            }
                             if ui.button("📂").on_hover_text("Im Ordner zeigen").clicked() {
                                 if let Some(dir) = p.parent() {
                                     let _ = open::that(dir);
@@ -119,9 +153,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
                 });
-                if matches!(j.status, JobStatus::Downloading | JobStatus::Processing | JobStatus::Preparing) {
+                if matches!(j.status, JobStatus::Downloading | JobStatus::Uploading | JobStatus::Processing | JobStatus::Preparing) {
                     let frac = if j.status == JobStatus::Processing { 1.0 } else { j.progress };
-                    let c = if matches!(j.kind, JobKind::TorBox { .. }) { TORBOX } else { ACCENT };
+                    let c = match j.kind {
+                        JobKind::TorBox { .. } => TORBOX,
+                        JobKind::YouTube { .. } => YOUTUBE,
+                        JobKind::GDrive { .. } => GDRIVE,
+                        JobKind::SoundCloud { .. } => ACCENT,
+                    };
                     progress(ui, frac, c, Some(format!("{:.0} %", frac * 100.0)));
                 }
             });
@@ -133,5 +172,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     for id in retry {
         app.dl.retry(id);
+    }
+    if !upload.is_empty() {
+        app.upload_paths(upload);
     }
 }

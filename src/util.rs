@@ -5,6 +5,10 @@ use std::time::Duration;
 pub const USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
+/// User-Agent eines normalen Edge-Browsers (für das eingebaute Anmeldefenster).
+pub const EDGE_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0";
+
 /// Gemeinsamer HTTP-Client.
 pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
@@ -202,4 +206,9 @@ pub fn from_json_lenient<T: for<'de> serde::Deserialize<'de>>(text: &str) -> ser
     let mut v: serde_json::Value = serde_json::from_str(text)?;
     strip_nulls(&mut v);
     serde_json::from_value(v)
+}
+
+pub fn strip_nulls_owned(mut v: serde_json::Value) -> serde_json::Value {
+    strip_nulls(&mut v);
+    v
 }

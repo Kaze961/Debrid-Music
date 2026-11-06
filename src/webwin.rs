@@ -122,3 +122,56 @@ pub fn run(base: &str) {
 pub fn run(_base: &str) {
     eprintln!("Das RuTracker-Fenster gibt es nur unter Windows.");
 }
+
+/// Einfaches Browserfenster für eine einzelne Seite (Google-Anmeldung).
+/// Läuft als `debrid-music.exe --web-window <URL> <Titel>`; schließt sich, wenn
+/// das Hauptprogramm stdin schließt oder den Prozess beendet.
+#[cfg(windows)]
+pub fn run_plain(url: &str, title: &str) {
+    use std::io::BufRead;
+    use tao::dpi::LogicalSize;
+    use tao::event::{Event, WindowEvent};
+    use tao::event_loop::{ControlFlow, EventLoopBuilder};
+    use tao::window::WindowBuilder;
+    use wry::{WebContext, WebViewBuilder};
+
+    let event_loop = EventLoopBuilder::<()>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            if line.is_err() {
+                break;
+            }
+        }
+        let _ = proxy.send_event(());
+    });
+
+    let window = WindowBuilder::new()
+        .with_title(title)
+        .with_inner_size(LogicalSize::new(520.0, 720.0))
+        .build(&event_loop)
+        .expect("Fenster");
+
+    // Eigenes Profil, getrennt vom RuTracker-Fenster
+    let data_dir = crate::config::config_dir().join("webview-google");
+    let _ = std::fs::create_dir_all(&data_dir);
+    let mut ctx = WebContext::new(Some(data_dir));
+    let _webview = WebViewBuilder::new_with_web_context(&mut ctx)
+        .with_url(url)
+        .with_user_agent(crate::util::EDGE_USER_AGENT)
+        .build(&window)
+        .expect("WebView2 nicht verfügbar");
+
+    event_loop.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } | Event::UserEvent(()) => *flow = ControlFlow::Exit,
+            _ => {}
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn run_plain(url: &str, _title: &str) {
+    let _ = open::that(url);
+}
