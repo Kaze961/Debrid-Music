@@ -1,6 +1,6 @@
 [package]
 name = "debrid-downloader"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "SoundCloud- und YouTube-Downloader + Torrent-Suche mit TorBox-Anbindung und Google-Drive-Upload"
 
