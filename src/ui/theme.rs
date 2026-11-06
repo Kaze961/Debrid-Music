@@ -284,8 +284,59 @@ pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
         s.text_styles.insert(TextStyle::Monospace, FontId::monospace(13.0));
     });
     // Fenster-/Taskleisten-Icon passend zum Theme
-    ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(app_icon_for(&p)))));
+    // egui setzt damit nur das kleine Icon (Titelleiste) – die Taskleiste
+    // zeigt das große, das wir selbst per WM_SETICON austauschen.
+    let icon = app_icon_for(&p);
+    #[cfg(windows)]
+    taskbar::set_big_icon(&icon);
+    ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(icon))));
     ctx.request_repaint();
+}
+
+/// Großes Fenster-Icon (Taskleiste, Alt+Tab) unter Windows live austauschen.
+#[cfg(windows)]
+pub mod taskbar {
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIcon, DestroyIcon, SendMessageW, ICON_BIG, WM_SETICON};
+
+    static HWND: AtomicIsize = AtomicIsize::new(0);
+    /// Zuletzt von uns erzeugtes Icon (wird beim nächsten Wechsel freigegeben)
+    static LAST: AtomicIsize = AtomicIsize::new(0);
+
+    /// Hauptfenster merken (aus dem eframe-CreationContext).
+    pub fn set_window(cc: &eframe::CreationContext<'_>) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(h) = cc.window_handle() {
+            if let RawWindowHandle::Win32(w) = h.as_raw() {
+                HWND.store(w.hwnd.get(), Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub fn set_big_icon(icon: &egui::IconData) {
+        let hwnd = HWND.load(Ordering::Relaxed);
+        if hwnd == 0 {
+            return;
+        }
+        let (w, h) = (icon.width as i32, icon.height as i32);
+        // Windows erwartet BGRA; die AND-Maske wird bei 32 bit durch Alpha ersetzt
+        let mut bgra = icon.rgba.clone();
+        for px in bgra.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+        let and_mask = vec![0u8; (w * h) as usize];
+        unsafe {
+            let hicon = CreateIcon(std::ptr::null_mut(), w, h, 1, 32, and_mask.as_ptr(), bgra.as_ptr());
+            if hicon.is_null() {
+                return;
+            }
+            SendMessageW(hwnd as _, WM_SETICON, ICON_BIG as usize, hicon as isize);
+            let old = LAST.swap(hicon as isize, Ordering::Relaxed);
+            if old != 0 {
+                DestroyIcon(old as _);
+            }
+        }
+    }
 }
 
 /// Segoe UI (Variable) als Hauptschrift, Segoe Fluent Icons für Symbole,
@@ -514,10 +565,6 @@ pub fn app_icon_for(p: &Palette) -> egui::IconData {
     egui::IconData { rgba, width: size, height: size }
 }
 
-/// Icon des Standard-Themes (beim Programmstart, bevor die Einstellungen geladen sind).
-pub fn app_icon() -> egui::IconData {
-    app_icon_for(&DEBRID)
-}
 
 #[cfg(test)]
 mod tests {
@@ -537,7 +584,7 @@ mod tests {
 
     #[test]
     fn icon_has_transparent_corners() {
-        let ic = app_icon();
+        let ic = app_icon_for(&DEBRID);
         assert_eq!(ic.rgba[3], 0, "Ecke oben links muss transparent sein");
         let mid = ((ic.height / 2 * ic.width + ic.width / 2) * 4 + 3) as usize;
         assert_eq!(ic.rgba[mid], 255);

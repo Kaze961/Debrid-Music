@@ -35,7 +35,8 @@ fn main() -> eframe::Result<()> {
             .with_title("Debrid Downloader")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([960.0, 600.0])
-            .with_icon(std::sync::Arc::new(ui::theme::app_icon())),
+            // Icon gleich im gespeicherten Theme, damit die Taskleiste nicht erst blau aufblitzt
+            .with_icon(std::sync::Arc::new(ui::theme::app_icon_for(&ui::theme::palette_for(config::Settings::load().theme)))),
         ..Default::default()
     };
     eframe::run_native("Debrid Downloader", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))

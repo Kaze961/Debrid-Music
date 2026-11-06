@@ -1025,6 +1025,7 @@ dependencies = [
  "lofty",
  "open",
  "percent-encoding",
+ "raw-window-handle",
  "regex",
  "reqwest",
  "rfd",
@@ -1036,6 +1037,7 @@ dependencies = [
  "tao",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
  "wry",
  "zip",
 ]

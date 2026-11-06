@@ -43,3 +43,5 @@ demo = []
 [target.'cfg(windows)'.dependencies]
 wry = "0.57"
 tao = "0.37"
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }

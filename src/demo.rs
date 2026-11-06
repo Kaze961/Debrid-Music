@@ -18,7 +18,8 @@ pub fn fill(app: &mut App) {
         "light" => crate::config::ThemeKind::Light,
         _ => crate::config::ThemeKind::Debrid,
     };
-    crate::ui::theme::apply(&app.ctx, app.cfg.theme);
+    // erst nach dem Start umschalten – wie ein Klick in den Einstellungen
+    app.demo_theme_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(1500));
     app.ytdlp = Some(Some("yt-dlp".into()));
     app.yt_gen = 1;
     app.yt_query = "lofi hip hop".into();

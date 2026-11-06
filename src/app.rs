@@ -84,6 +84,9 @@ pub struct App {
     pub cfg: Settings,
     pub shared_cfg: Arc<RwLock<Settings>>,
     cfg_dirty_since: Option<Instant>,
+    /// Demo: Theme verzögert umschalten (testet den Live-Wechsel inkl. Taskleisten-Icon)
+    #[cfg(feature = "demo")]
+    pub demo_theme_at: Option<Instant>,
 
     pub sc: Arc<SoundCloud>,
     pub torbox: TorBox,
@@ -159,6 +162,8 @@ impl App {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(4).build().expect("Tokio-Runtime");
         let (tx, rx) = std::sync::mpsc::channel();
         let cfg = Settings::load();
+        #[cfg(windows)]
+        crate::ui::theme::taskbar::set_window(cc);
         crate::ui::theme::apply(&cc.egui_ctx, cfg.theme);
         let shared_cfg = Arc::new(RwLock::new(cfg.clone()));
         let http = crate::util::http_client();
@@ -176,6 +181,8 @@ impl App {
             cfg,
             shared_cfg,
             cfg_dirty_since: None,
+            #[cfg(feature = "demo")]
+            demo_theme_at: None,
             sc,
             torbox,
             trackers,
@@ -913,6 +920,13 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.process_messages();
+        #[cfg(feature = "demo")]
+        if self.demo_theme_at.is_some_and(|t| t <= Instant::now()) {
+            self.demo_theme_at = None;
+            crate::ui::theme::apply(ui.ctx(), self.cfg.theme);
+        } else if self.demo_theme_at.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }
         crate::ui::draw(self, ui);
     }
 
