@@ -1,63 +1,69 @@
 # Debrid Downloader
 
-SoundCloud- und YouTube-Downloader + Torrent-Suche mit 1-Klick-Upload zu TorBox und Upload zu Google Drive. Rust + egui.
+SoundCloud and YouTube downloader plus torrent search with one-click upload to TorBox and upload to Google Drive. Built with Rust + egui.
 
-## Funktionen
+> The app's interface is in German. Menu and button names below are given in English with the German label in parentheses.
+
+## Features
 
 **SoundCloud**
-- Suche nach Tracks, Playlists, Alben, Künstlern direkt im Programm – oder Link einfügen (Track / Set / Profil)
-- Beste Qualität automatisch: Original-Datei (falls freigegeben) › AAC 256 (Go+-Token) › AAC 160 › Opus › MP3 128
-- Ganze Playlists/Alben mit Tracknummern in eigenen Ordner, Mehrfachauswahl
-- Tags (Titel, Künstler, Album, Jahr, Genre, Label) + Cover werden eingebettet
-- Optional ffmpeg: sauberes M4A/Opus bzw. Umwandlung in MP3 320
+- Search tracks, playlists, albums and artists right in the app – or paste a link (track / set / profile)
+- Best quality picked automatically: original file (if the uploader allows it) › AAC 256 (Go+ token) › AAC 160 › Opus › MP3 128
+- Whole playlists/albums go into their own folder with track numbers; multi-select supported
+- Tags (title, artist, album, year, genre, label) and cover art are embedded
+- Optional ffmpeg: clean M4A/Opus or conversion to MP3 320
 
-**YouTube** (über yt-dlp)
-- Suche direkt im Programm – oder Link einfügen (Video, Playlist, Kanal, YouTube Music)
-- Audio (Originalqualität Opus/M4A oder MP3 320) oder Video (bis 4K, MP4/H.264 oder beste Codecs als MKV)
-- Ganze Playlists mit Nummerierung in eigenen Ordner, Mehrfachauswahl
-- Titel, Kanal, Thumbnail und Kapitel werden eingebettet
-- yt-dlp und ffmpeg lassen sich mit einem Klick im Programm installieren
+**YouTube** (via yt-dlp)
+- Search right in the app – or paste a link (video, playlist, channel, YouTube Music)
+- Audio (original quality Opus/M4A or MP3 320) or video (up to 4K, MP4/H.264 or best codecs as MKV)
+- Whole playlists go into their own folder with numbering; multi-select supported
+- Title, channel, thumbnail and chapters are embedded
+- yt-dlp and ffmpeg can be installed from inside the app with one click
 
 **Google Drive**
-- Einmal anmelden (eigenes Fenster im Programm), danach Uploads direkt aus der App
-- Fertige Downloads automatisch hochladen oder per ⬆ einzeln / ganze Ordner
-- Zielordner frei wählbar, Unterordner (Playlists, Alben) werden übernommen
-- Fortsetzbarer Upload in 8-MB-Stücken, bereits vorhandene Dateien werden übersprungen
-- Berechtigung `drive.file`: Das Programm sieht nur Dateien, die es selbst hochgeladen hat
+- Sign in once (in a window inside the app), then upload straight from the app
+- Upload finished downloads automatically, or use ⬆ for single files / whole folders
+- Choose any target folder; subfolders (playlists, albums) are kept
+- Resumable upload in 8 MB chunks; files that already exist are skipped
+- `drive.file` scope: the app can only see files it uploaded itself
 
 **Torrents → TorBox**
-- Parallele Suche über: RuTracker (Login oder `bb_session`-Cookie), The Pirate Bay (ohne Account), Jackett, Prowlarr, beliebige Torznab-Feeds
-- Sortierbare Tabelle, Filter, Kategorie (Musik / Lossless / MP3 / Alle)
-- „⚡ Sofort verfügbar“-Markierung für Torrents, die schon im TorBox-Cache liegen
-- Ein Klick auf „📦 TorBox“ schickt Magnet bzw. .torrent an TorBox
-- TorBox-Tab: Fortschritt, Geschwindigkeit, ETA, fertige Dateien/Ordner direkt auf den PC laden, Links kopieren, löschen
+- Parallel search across RuTracker (login or `bb_session` cookie), The Pirate Bay (no account), Jackett, Prowlarr and any Torznab feed
+- Sortable table, filters, categories (music / lossless / MP3 / all)
+- "Instantly available" badge for torrents already cached on TorBox
+- One click on "TorBox" sends the magnet link or .torrent file to TorBox
+- TorBox tab: progress, speed, ETA; download finished files/folders to your PC, copy links, delete
 
-**Darstellung**
-- Drei Themes, umschaltbar unter Einstellungen → Darstellung: **Debrid** (Tiefblau/Cyan), **Mitternacht** (komplett dunkel, reines Schwarz – ideal für OLED) und **Hell**
-- Einheitliche Icons aus Segoe Fluent Icons (Windows 11) bzw. Segoe MDL2 Assets (Windows 10)
+**Appearance**
+- Three themes, switchable under Settings → Appearance (Einstellungen → Darstellung): **Debrid** (deep blue/cyan), **Midnight** (Mitternacht – fully dark, pure black, great for OLED) and **Light** (Hell)
+- The window/taskbar icon follows the selected theme
+- Consistent icons from Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10)
 
-## Einrichtung
+## Setup
 
-1. `debrid-downloader.exe` starten
-2. Einstellungen → TorBox: API-Key eintragen (torbox.app → Settings → API) → „Verbindung testen“
-3. Einstellungen → Tracker: RuTracker-Login eintragen bzw. Jackett/Prowlarr verbinden
-4. Einstellungen → Allgemein: „ffmpeg installieren“ (nötig für YouTube-Videos und MP3-Umwandlung) – oder `winget install ffmpeg`
-5. Einstellungen → YouTube: „yt-dlp installieren“
-6. Einstellungen → Google Drive: Client-ID + Secret aus der Google Cloud Console eintragen (Anleitung steht direkt im Programm) → „Mit Google anmelden“
+1. Run `debrid-downloader.exe`
+2. Settings → TorBox: enter your API key (torbox.app → Settings → API) → "Test connection" („Verbindung testen“)
+3. Settings → Trackers (Tracker): enter your RuTracker login and/or connect Jackett/Prowlarr
+4. Settings → General (Allgemein): "Install ffmpeg" („ffmpeg installieren“) – needed for YouTube videos and MP3 conversion – or run `winget install ffmpeg`
+5. Settings → YouTube: "Install yt-dlp" („yt-dlp installieren“)
+6. Settings → Google Drive: enter a client ID + secret from the Google Cloud Console (step-by-step instructions are shown in the app) → "Sign in with Google" („Mit Google anmelden“)
 
-Konfiguration: `%APPDATA%\debrid-downloader\Debrid Downloader\config\config.json` (Zugangsdaten unverschlüsselt).
-Selbst installierte Werkzeuge (yt-dlp, ffmpeg): `%APPDATA%\debrid-downloader\Debrid Downloader\config\bin\`.
+Configuration: `%APPDATA%\debrid-downloader\Debrid Downloader\config\config.json` (credentials are stored unencrypted).
+Tools installed by the app (yt-dlp, ffmpeg): `%APPDATA%\debrid-downloader\Debrid Downloader\config\bin\`.
 
-## Selbst bauen
+## Building
 
 ```
 cargo build --release
 ```
 
-Cross-Compile von Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64 nötig).
-Tests: `cargo test`. Netzwerktest für YouTube (lädt yt-dlp/ffmpeg bei Bedarf): `cargo test -- --ignored youtube_end_to_end`. Screenshots mit Beispieldaten: `cargo run --features demo` (Umgebungsvariablen `DEMO_TAB` = soundcloud/youtube/torrents/torbox/downloads/settings und `DEMO_THEME` = debrid/midnight/light).
+Cross-compiling from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (requires mingw-w64).
 
-## Hinweise
+Tests: `cargo test`. Network test for YouTube (downloads yt-dlp/ffmpeg if needed): `cargo test -- --ignored youtube_end_to_end`.
 
-- DRM-verschlüsselte SoundCloud-Streams werden bewusst nicht geladen.
-- Lade nur Inhalte, für die du die Rechte hast bzw. die der Künstler freigibt.
+Screenshots with sample data: `cargo run --features demo` (environment variables `DEMO_TAB` = soundcloud/youtube/torrents/torbox/downloads/settings and `DEMO_THEME` = debrid/midnight/light).
+
+## Notes
+
+- DRM-encrypted SoundCloud streams are intentionally not downloaded.
+- Only download content you have the rights to or that the artist has made available.
