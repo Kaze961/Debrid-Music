@@ -1,0 +1,42 @@
+[package]
+name = "debrid-music"
+version = "0.1.0"
+edition = "2021"
+description = "SoundCloud-Downloader + Torrent-Suche mit TorBox-Anbindung"
+
+[dependencies]
+eframe = { version = "0.37", features = ["x11"] }
+egui = "0.37"
+egui_extras = { version = "0.37", features = ["image", "http"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "stream", "gzip", "charset", "http2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+scraper = "0.29"
+encoding_rs = "0.8"
+roxmltree = "0.21"
+lofty = "0.25"
+directories = "6"
+anyhow = "1"
+regex = "1"
+url = "2"
+rfd = "0.17"
+open = "5"
+futures-util = "0.3"
+percent-encoding = "2"
+base64 = "0.22"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 4
+
+[features]
+# Nur für Screenshots/Tests: füllt die Oberfläche mit Beispieldaten
+demo = []
+
+[target.'cfg(windows)'.dependencies]
+wry = "0.57"
+tao = "0.37"
