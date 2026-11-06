@@ -25,18 +25,18 @@ fn main() -> eframe::Result<()> {
     // Unterprozess: Anmeldefenster (Google Drive)
     if args.get(1).map(|a| a.as_str()) == Some("--web-window") {
         if let Some(url) = args.get(2) {
-            webwin::run_plain(url, args.get(3).map(|s| s.as_str()).unwrap_or("Debrid Music"));
+            webwin::run_plain(url, args.get(3).map(|s| s.as_str()).unwrap_or("Debrid Downloader"));
         }
         return Ok(());
     }
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Debrid Music")
+            .with_title("Debrid Downloader")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([960.0, 600.0])
             .with_icon(std::sync::Arc::new(ui::theme::app_icon())),
         ..Default::default()
     };
-    eframe::run_native("Debrid Music", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+    eframe::run_native("Debrid Downloader", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
 }

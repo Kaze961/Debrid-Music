@@ -1,4 +1,4 @@
-# Debrid Music
+# Debrid Downloader
 
 SoundCloud- und YouTube-Downloader + Torrent-Suche mit 1-Klick-Upload zu TorBox und Upload zu Google Drive. Rust + egui.
 
@@ -34,15 +34,15 @@ SoundCloud- und YouTube-Downloader + Torrent-Suche mit 1-Klick-Upload zu TorBox 
 
 ## Einrichtung
 
-1. `debrid-music.exe` starten
+1. `debrid-downloader.exe` starten
 2. Einstellungen → TorBox: API-Key eintragen (torbox.app → Settings → API) → „Verbindung testen“
 3. Einstellungen → Tracker: RuTracker-Login eintragen bzw. Jackett/Prowlarr verbinden
 4. Einstellungen → Allgemein: „ffmpeg installieren“ (nötig für YouTube-Videos und MP3-Umwandlung) – oder `winget install ffmpeg`
 5. Einstellungen → YouTube: „yt-dlp installieren“
 6. Einstellungen → Google Drive: Client-ID + Secret aus der Google Cloud Console eintragen (Anleitung steht direkt im Programm) → „Mit Google anmelden“
 
-Konfiguration: `%APPDATA%\debrid-music\Debrid Music\config\config.json` (Zugangsdaten unverschlüsselt).
-Selbst installierte Werkzeuge (yt-dlp, ffmpeg): `%APPDATA%\debrid-music\Debrid Music\config\bin\`.
+Konfiguration: `%APPDATA%\debrid-downloader\Debrid Downloader\config\config.json` (Zugangsdaten unverschlüsselt).
+Selbst installierte Werkzeuge (yt-dlp, ffmpeg): `%APPDATA%\debrid-downloader\Debrid Downloader\config\bin\`.
 
 ## Selbst bauen
 

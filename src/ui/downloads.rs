@@ -83,7 +83,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.horizontal(|ui| {
                             let src = match j.kind {
-                                JobKind::SoundCloud { .. } => ("SoundCloud", ACCENT),
+                                JobKind::SoundCloud { .. } => ("SoundCloud", SOUNDCLOUD),
                                 JobKind::TorBox { .. } => ("TorBox", TORBOX),
                                 JobKind::YouTube { .. } => ("YouTube", YOUTUBE),
                                 JobKind::GDrive { .. } => ("Drive ⬆", GDRIVE),
@@ -159,7 +159,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         JobKind::TorBox { .. } => TORBOX,
                         JobKind::YouTube { .. } => YOUTUBE,
                         JobKind::GDrive { .. } => GDRIVE,
-                        JobKind::SoundCloud { .. } => ACCENT,
+                        JobKind::SoundCloud { .. } => SOUNDCLOUD,
                     };
                     progress(ui, frac, c, Some(format!("{:.0} %", frac * 100.0)));
                 }

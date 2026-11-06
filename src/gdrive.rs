@@ -102,7 +102,7 @@ fn parse_callback(request_line: &str) -> Option<HashMap<String, String>> {
     (q.contains_key("code") || q.contains_key("error")).then_some(q)
 }
 
-const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Debrid Music</title>\
+const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Debrid Downloader</title>\
 <body style=\"font-family:Segoe UI,sans-serif;background:#0e1015;color:#e8eaf0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\">\
 <div style=\"text-align:center\"><div style=\"font-size:48px;color:#34d399\">✔</div><h2>Mit Google Drive verbunden</h2>\
 <p style=\"color:#8d95a8\">Dieses Fenster schließt sich gleich von selbst.</p></div>";
@@ -141,7 +141,7 @@ impl GDrive {
         let mut window = if in_app {
             let exe = std::env::current_exe()?;
             let mut cmd = tokio::process::Command::new(exe);
-            cmd.arg("--web-window").arg(url.as_str()).arg("Google Drive – Anmeldung · Debrid Music");
+            cmd.arg("--web-window").arg(url.as_str()).arg("Google Drive – Anmeldung · Debrid Downloader");
             cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
             Some(cmd.spawn().context("Anmeldefenster konnte nicht geöffnet werden")?)
         } else {

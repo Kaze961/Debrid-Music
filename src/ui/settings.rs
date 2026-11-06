@@ -252,7 +252,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
                 ui.add_space(6.0);
-                changed |= row(ui, "Zielordner", "Ordner in „Meine Ablage“ – wird automatisch angelegt. Leer = oberste Ebene.", |ui| text(ui, &mut c.gdrive_folder, "Debrid Music", false));
+                changed |= row(ui, "Zielordner", "Ordner in „Meine Ablage“ – wird automatisch angelegt. Leer = oberste Ebene.", |ui| text(ui, &mut c.gdrive_folder, "Debrid Downloader", false));
                 changed |= row(ui, "Automatisch", "", |ui| ui.checkbox(&mut c.gdrive_auto_upload, "Fertige Downloads automatisch zu Google Drive hochladen").changed());
                 changed |= row(ui, "Ordnerstruktur", "", |ui| {
                     ui.checkbox(&mut c.gdrive_keep_structure, "Unterordner aus dem Download-Ordner übernehmen (z.B. Playlists, Alben)").changed()
@@ -268,7 +268,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     .default_open(c.gdrive_client_id.is_empty())
                     .show(ui, |ui| {
                         for (i, step) in [
-                            "console.cloud.google.com öffnen → oben „Projekt auswählen“ → „Neues Projekt“ (Name egal, z.B. Debrid Music).",
+                            "console.cloud.google.com öffnen → oben „Projekt auswählen“ → „Neues Projekt“ (Name egal, z.B. Debrid Downloader).",
                             "Menü → „APIs & Dienste“ → „Bibliothek“ → „Google Drive API“ suchen → „Aktivieren“.",
                             "„APIs & Dienste“ → „OAuth-Zustimmungsbildschirm“ (bzw. „Google Auth Platform“) → Erste Schritte: App-Name, deine E-Mail, Zielgruppe „Extern“.",
                             "Unter „Zielgruppe“ auf „App veröffentlichen“ klicken – sonst läuft die Anmeldung nach 7 Tagen ab. Eine Prüfung durch Google ist dafür nicht nötig.",

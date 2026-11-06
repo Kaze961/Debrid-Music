@@ -285,6 +285,10 @@ impl App {
         self.cfg_dirty_since = None;
         *self.shared_cfg.write().unwrap() = self.cfg.clone();
         self.apply_service_config();
+        // Demo-Modus nie in die echte Konfiguration schreiben
+        if cfg!(feature = "demo") {
+            return;
+        }
         if let Err(e) = self.cfg.save() {
             self.toast(format!("Einstellungen konnten nicht gespeichert werden: {e}"), ToastKind::Error);
         }

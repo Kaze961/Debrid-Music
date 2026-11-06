@@ -1,5 +1,5 @@
 //! Einstellungen – werden als JSON im Konfigurationsordner gespeichert
-//! (Windows: %APPDATA%\debrid-music\Debrid Music\config\config.json).
+//! (Windows: %APPDATA%\debrid-downloader\Debrid Downloader\config\config.json).
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -223,7 +223,7 @@ impl Default for Settings {
         let download_dir = directories::UserDirs::new()
             .and_then(|u| u.audio_dir().map(|p| p.to_path_buf()).or_else(|| u.download_dir().map(|p| p.to_path_buf())))
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("Debrid Music");
+            .join("Debrid Downloader");
         Self {
             download_dir,
             parallel_downloads: 3,
@@ -248,7 +248,7 @@ impl Default for Settings {
             gdrive_client_secret: String::new(),
             gdrive_refresh_token: String::new(),
             gdrive_email: String::new(),
-            gdrive_folder: "Debrid Music".into(),
+            gdrive_folder: "Debrid Downloader".into(),
             gdrive_auto_upload: false,
             gdrive_keep_structure: true,
             gdrive_in_app_login: true,
@@ -265,7 +265,7 @@ impl Default for Settings {
 }
 
 pub fn config_dir() -> PathBuf {
-    directories::ProjectDirs::from("de", "debrid-music", "Debrid Music")
+    directories::ProjectDirs::from("de", "debrid-downloader", "Debrid Downloader")
         .map(|p| p.config_dir().to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -275,13 +275,40 @@ pub fn tools_dir() -> PathBuf {
     config_dir().join("bin")
 }
 
+/// Einmaliger Umzug von „Debrid Music“: der ganze Ordner (Einstellungen,
+/// yt-dlp/ffmpeg, Browser-Profile mit RuTracker-/Google-Anmeldung) wird verschoben.
+fn migrate_from_debrid_music() {
+    let new_dir = config_dir();
+    if new_dir.join("config.json").exists() {
+        return;
+    }
+    let Some(old) = directories::ProjectDirs::from("de", "debrid-music", "Debrid Music") else { return };
+    let old_dir = old.config_dir().to_path_buf();
+    if !old_dir.join("config.json").exists() || old_dir == new_dir {
+        return;
+    }
+    if let Some(parent) = new_dir.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    // Leeren Zielordner (z.B. von einem Fehlstart) vorher entfernen
+    if new_dir.exists() && std::fs::read_dir(&new_dir).map(|mut d| d.next().is_none()).unwrap_or(false) {
+        let _ = std::fs::remove_dir(&new_dir);
+    }
+    if std::fs::rename(&old_dir, &new_dir).is_err() {
+        // z.B. anderes Laufwerk oder Datei gesperrt: wenigstens die Einstellungen kopieren
+        let _ = std::fs::create_dir_all(&new_dir);
+        let _ = std::fs::copy(old_dir.join("config.json"), new_dir.join("config.json"));
+    }
+}
+
 fn config_path() -> PathBuf {
     config_dir().join("config.json")
 }
 
 impl Settings {
     pub fn load() -> Self {
-        // Alte Einstellungen (vor der Umbenennung) übernehmen
+        migrate_from_debrid_music();
+        // Noch ältere Einstellungen („Marcel Downloader“) übernehmen
         if !config_path().exists() {
             if let Some(old) = directories::ProjectDirs::from("de", "marcel", "Marcel Downloader") {
                 let old = old.config_dir().join("config.json");

@@ -1,6 +1,6 @@
 //! Eingebautes Browserfenster für RuTracker (nur Windows, nutzt Edge WebView2).
 //!
-//! Läuft als eigener Prozess (`debrid-music.exe --rutracker-window <URL>`), weil
+//! Läuft als eigener Prozess (`debrid-downloader.exe --rutracker-window <URL>`), weil
 //! die Haupt-GUI bereits eine eigene Ereignisschleife hat. Du bestehst darin die
 //! Cloudflare-Prüfung selbst und loggst dich ein; danach führt das Hauptprogramm
 //! seine Anfragen über dieses Fenster aus (gleiche Sitzung, gleiche Cookies).
@@ -49,7 +49,7 @@ pub fn run(base: &str) {
     });
 
     let window = WindowBuilder::new()
-        .with_title("RuTracker – Anmeldung · Debrid Music")
+        .with_title("RuTracker – Anmeldung · Debrid Downloader")
         .with_inner_size(LogicalSize::new(1050.0, 780.0))
         .build(&event_loop)
         .expect("Fenster");
@@ -124,7 +124,7 @@ pub fn run(_base: &str) {
 }
 
 /// Einfaches Browserfenster für eine einzelne Seite (Google-Anmeldung).
-/// Läuft als `debrid-music.exe --web-window <URL> <Titel>`; schließt sich, wenn
+/// Läuft als `debrid-downloader.exe --web-window <URL> <Titel>`; schließt sich, wenn
 /// das Hauptprogramm stdin schließt oder den Prozess beendet.
 #[cfg(windows)]
 pub fn run_plain(url: &str, title: &str) {
