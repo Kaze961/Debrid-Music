@@ -154,7 +154,6 @@ pub fn CARD() -> Color32 { pal().card }
 pub fn CARD_HOVER() -> Color32 { pal().card_hover }
 pub fn BORDER() -> Color32 { pal().border }
 pub fn ACCENT() -> Color32 { pal().accent }
-pub fn ACCENT_2() -> Color32 { pal().accent_2 }
 pub fn ACCENT_DIM() -> Color32 { pal().accent_dim }
 pub fn ON_ACCENT() -> Color32 { pal().on_accent }
 pub fn SOUNDCLOUD() -> Color32 { pal().soundcloud }
@@ -284,6 +283,8 @@ pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
         s.text_styles.insert(TextStyle::Heading, strong_font(24.0));
         s.text_styles.insert(TextStyle::Monospace, FontId::monospace(13.0));
     });
+    // Fenster-/Taskleisten-Icon passend zum Theme
+    ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(app_icon_for(&p)))));
     ctx.request_repaint();
 }
 
@@ -420,19 +421,46 @@ pub fn progress(ui: &mut egui::Ui, frac: f32, color: Color32, text: Option<Strin
     ui.add(bar);
 }
 
-/// Logo zeichnen: abgerundetes Cyan-Quadrat mit Download-Pfeil.
+// ---------- Logo / App-Icon ----------
+//
+// Motiv: Download-Pfeil in der Mitte, links und rechts Wellenform-Balken,
+// darunter die Ablage. Alle Teile sind „Kapseln“ (Strecken mit runden Enden)
+// in Einheitskoordinaten 0..1 – so sehen Seitenleisten-Logo und Fenster-Icon
+// exakt gleich aus. Farben kommen aus dem aktiven Theme.
+
+/// Strichstärke relativ zur Kantenlänge
+const LOGO_W: f32 = 0.085;
+
+/// (x1, y1, x2, y2) in 0..1
+const LOGO_PARTS: [(f32, f32, f32, f32); 8] = [
+    // Wellenform links / rechts
+    (0.175, 0.38, 0.175, 0.50),
+    (0.30, 0.30, 0.30, 0.58),
+    (0.70, 0.30, 0.70, 0.58),
+    (0.825, 0.38, 0.825, 0.50),
+    // Pfeil
+    (0.50, 0.19, 0.50, 0.63),
+    (0.42, 0.55, 0.50, 0.63),
+    (0.58, 0.55, 0.50, 0.63),
+    // Ablage
+    (0.25, 0.79, 0.75, 0.79),
+];
+
+/// Logo zeichnen (Seitenleiste): abgerundetes Quadrat in Akzentfarbe mit Motiv.
 pub fn paint_logo(p: &egui::Painter, rect: egui::Rect) {
-    p.rect_filled(rect, CornerRadius::same((rect.width() * 0.28) as u8), ACCENT());
-    let c = rect.center();
+    let pal = pal();
+    p.rect_filled(rect, CornerRadius::same((rect.width() * 0.26) as u8), pal.accent);
     let s = rect.width();
-    let st = Stroke::new((s * 0.085).max(2.0), ON_ACCENT());
-    let top = c.y - s * 0.24;
-    let tip = c.y + s * 0.10;
-    p.line_segment([egui::pos2(c.x, top), egui::pos2(c.x, tip)], st);
-    p.line_segment([egui::pos2(c.x - s * 0.16, tip - s * 0.15), egui::pos2(c.x, tip)], st);
-    p.line_segment([egui::pos2(c.x + s * 0.16, tip - s * 0.15), egui::pos2(c.x, tip)], st);
-    let base = c.y + s * 0.25;
-    p.line_segment([egui::pos2(c.x - s * 0.22, base), egui::pos2(c.x + s * 0.22, base)], st);
+    let w = (s * LOGO_W).max(2.0);
+    let st = Stroke::new(w, pal.on_accent);
+    for (x1, y1, x2, y2) in LOGO_PARTS {
+        let a = rect.min + egui::vec2(x1 * s, y1 * s);
+        let b = rect.min + egui::vec2(x2 * s, y2 * s);
+        p.line_segment([a, b], st);
+        // runde Enden
+        p.circle_filled(a, w / 2.0, pal.on_accent);
+        p.circle_filled(b, w / 2.0, pal.on_accent);
+    }
 }
 
 fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -440,43 +468,42 @@ fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
 
-/// App-Icon (Taskleiste/Fenster) als RGBA – gleiches Motiv wie `paint_logo`.
-pub fn app_icon() -> egui::IconData {
-    let size = 64u32;
+/// Abstand eines Punkts zu einer Strecke
+fn seg_dist(px: f32, py: f32, (ax, ay, bx, by): (f32, f32, f32, f32)) -> f32 {
+    let (dx, dy) = (bx - ax, by - ay);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let (qx, qy) = (ax + t * dx - px, ay + t * dy - py);
+    (qx * qx + qy * qy).sqrt()
+}
+
+/// Fenster-/Taskleisten-Icon für eine Palette als RGBA (mit Kantenglättung).
+pub fn app_icon_for(p: &Palette) -> egui::IconData {
+    let size = 128u32;
+    let sf = size as f32;
     let mut rgba = vec![0u8; (size * size * 4) as usize];
-    let dark = [ON_ACCENT().r(), ON_ACCENT().g(), ON_ACCENT().b()];
-    // Abstand eines Punkts zu einer Strecke
-    let seg = |px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32| {
-        let (dx, dy) = (bx - ax, by - ay);
-        let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-        let (qx, qy) = (ax + t * dx - px, ay + t * dy - py);
-        (qx * qx + qy * qy).sqrt()
-    };
+    let fg = [p.on_accent.r() as f32, p.on_accent.g() as f32, p.on_accent.b() as f32];
+    let half_w = LOGO_W * sf / 2.0;
     for y in 0..size {
         for x in 0..size {
             let i = ((y * size + x) * 4) as usize;
             let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            // abgerundetes Quadrat mit Kantenglättung
-            let r = 16.0;
-            let dx = ((fx - 32.0).abs() - (32.0 - r)).max(0.0);
-            let dy = ((fy - 32.0).abs() - (32.0 - r)).max(0.0);
+            // abgerundetes Quadrat
+            let r = sf * 0.24;
+            let c = sf / 2.0;
+            let dx = ((fx - c).abs() - (c - r)).max(0.0);
+            let dy = ((fy - c).abs() - (c - r)).max(0.0);
             let edge = r - (dx * dx + dy * dy).sqrt();
             if edge <= -0.5 {
                 continue;
             }
             let alpha = (edge + 0.5).clamp(0.0, 1.0);
-            let t = (fx + fy) / 128.0;
-            let c = lerp(ACCENT(), ACCENT_2(), t);
-            let mut px = [c.r() as f32, c.g() as f32, c.b() as f32];
-            // Pfeil + Ablage
-            let w = 3.0;
-            let d = seg(fx, fy, 32.0, 15.0, 32.0, 38.0)
-                .min(seg(fx, fy, 22.0, 28.5, 32.0, 38.0))
-                .min(seg(fx, fy, 42.0, 28.5, 32.0, 38.0))
-                .min(seg(fx, fy, 18.0, 48.0, 46.0, 48.0));
-            let cover = (w - d + 0.5).clamp(0.0, 1.0);
+            let bg = lerp(p.accent, p.accent_2, ((fx + fy) / (2.0 * sf)).powf(1.4));
+            let mut px = [bg.r() as f32, bg.g() as f32, bg.b() as f32];
+            let d = LOGO_PARTS.iter().map(|&(x1, y1, x2, y2)| seg_dist(fx, fy, (x1 * sf, y1 * sf, x2 * sf, y2 * sf))).fold(f32::MAX, f32::min);
+            let cover = (half_w - d + 0.5).clamp(0.0, 1.0);
             for k in 0..3 {
-                px[k] = px[k] * (1.0 - cover) + dark[k] as f32 * cover;
+                px[k] = px[k] * (1.0 - cover) + fg[k] * cover;
             }
             rgba[i] = px[0] as u8;
             rgba[i + 1] = px[1] as u8;
@@ -485,4 +512,34 @@ pub fn app_icon() -> egui::IconData {
         }
     }
     egui::IconData { rgba, width: size, height: size }
+}
+
+/// Icon des Standard-Themes (beim Programmstart, bevor die Einstellungen geladen sind).
+pub fn app_icon() -> egui::IconData {
+    app_icon_for(&DEBRID)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Icons als PNG ausgeben: `ICON_OUT=<ordner> cargo test -- --ignored icons_png`
+    #[test]
+    #[ignore]
+    fn icons_png() {
+        let dir = std::path::PathBuf::from(std::env::var("ICON_OUT").expect("ICON_OUT"));
+        for (name, p) in [("debrid", DEBRID), ("midnight", MIDNIGHT), ("light", LIGHT)] {
+            let ic = app_icon_for(&p);
+            let img = image::RgbaImage::from_raw(ic.width, ic.height, ic.rgba).unwrap();
+            img.save(dir.join(format!("icon_{name}.png"))).unwrap();
+        }
+    }
+
+    #[test]
+    fn icon_has_transparent_corners() {
+        let ic = app_icon();
+        assert_eq!(ic.rgba[3], 0, "Ecke oben links muss transparent sein");
+        let mid = ((ic.height / 2 * ic.width + ic.width / 2) * 4 + 3) as usize;
+        assert_eq!(ic.rgba[mid], 255);
+    }
 }
